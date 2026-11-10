@@ -4,7 +4,7 @@
 // (Alcatel-msm8916/android_kernel_alcatel_msm8916, cm-12.1, arch/arm/boot/dts/pop8lte/)
 
 #include <linux/delay.h>
-#include <linux/device-id/of.h>
+#include <linux/of.h>
 #include <linux/gpio/consumer.h>
 #include <linux/module.h>
 
