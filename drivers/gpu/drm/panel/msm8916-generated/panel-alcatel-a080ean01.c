@@ -134,11 +134,9 @@ static int a080ean01_probe(struct mipi_dsi_device *dsi)
 	struct a080ean01 *ctx;
 	int ret;
 
-	ctx = devm_drm_panel_alloc(dev, struct a080ean01, panel,
-				   &a080ean01_panel_funcs,
-				   DRM_MODE_CONNECTOR_DSI);
-	if (IS_ERR(ctx))
-		return PTR_ERR(ctx);
+	ctx = devm_kzalloc(dev, sizeof(*ctx), GFP_KERNEL);
+	if (!ctx)
+		return -ENOMEM;
 
 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(ctx->reset_gpio))
@@ -153,17 +151,19 @@ static int a080ean01_probe(struct mipi_dsi_device *dsi)
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_NO_EOT_PACKET |
 			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
 
+	drm_panel_init(&ctx->panel, dev, &a080ean01_panel_funcs,
+		       DRM_MODE_CONNECTOR_DSI);
 	ctx->panel.prepare_prev_first = true;
 
 	ret = drm_panel_of_backlight(&ctx->panel);
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to get backlight\n");
 
-	ret = devm_drm_panel_add(dev, &ctx->panel);
+	ret = drm_panel_add(&ctx->panel);
 	if (ret)
 		return ret;
 
-	return devm_mipi_dsi_attach(dev, dsi);
+	return mipi_dsi_attach(dsi);
 }
 
 static const struct of_device_id a080ean01_of_match[] = {
