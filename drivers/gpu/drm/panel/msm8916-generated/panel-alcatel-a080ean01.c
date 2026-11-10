@@ -159,9 +159,7 @@ static int a080ean01_probe(struct mipi_dsi_device *dsi)
 	if (ret)
 		return dev_err_probe(dev, ret, "Failed to get backlight\n");
 
-	ret = drm_panel_add(&ctx->panel);
-	if (ret)
-		return ret;
+	drm_panel_add(&ctx->panel);
 
 	return mipi_dsi_attach(dsi);
 }
