@@ -22,6 +22,7 @@
 
 #include <uapi/linux/psci.h>
 
+#include <asm/bootmark.h>
 #include <asm/cpuidle.h>
 #include <asm/cputype.h>
 #include <asm/hypervisor.h>
@@ -637,9 +638,11 @@ static int __init psci_probe(void)
 {
 	u32 ver = psci_0_2_get_version();
 
+	boot_mark(0xA0);	/* BISECT: past psci_0_2_get_version (SMC#1) */
 	pr_info("PSCIv%d.%d detected in firmware.\n",
 			PSCI_VERSION_MAJOR(ver),
 			PSCI_VERSION_MINOR(ver));
+	boot_mark(0xA1);	/* BISECT: past PSCIv pr_info */
 
 	if (PSCI_VERSION_MAJOR(ver) == 0 && PSCI_VERSION_MINOR(ver) < 2) {
 		pr_err("Conflicting PSCI version detected.\n");
@@ -647,15 +650,22 @@ static int __init psci_probe(void)
 	}
 
 	psci_0_2_set_functions();
+	boot_mark(0xA2);	/* BISECT: past psci_0_2_set_functions */
 
 	psci_init_migrate();
+	boot_mark(0xA3);	/* BISECT: past psci_init_migrate (SMC#2) */
 
 	if (PSCI_VERSION_MAJOR(ver) >= 1) {
 		psci_init_smccc();
+		boot_mark(0xA4);	/* BISECT: past psci_init_smccc */
 		psci_init_cpu_suspend();
+		boot_mark(0xA5);	/* BISECT: past psci_init_cpu_suspend */
 		psci_init_system_suspend();
+		boot_mark(0xA6);	/* BISECT: past psci_init_system_suspend */
 		psci_init_system_reset2();
+		boot_mark(0xA7);	/* BISECT: past psci_init_system_reset2 */
 		kvm_init_hyp_services();
+		boot_mark(0xA8);	/* BISECT: past kvm_init_hyp_services */
 	}
 
 	return 0;
@@ -732,6 +742,7 @@ static int __init psci_1_0_init(const struct device_node *np)
 	err = psci_0_2_init(np);
 	if (err)
 		return err;
+	boot_mark(0xA9);	/* BISECT: past psci_0_2_init (psci_probe done) */
 
 	if (psci_has_osi_support()) {
 		pr_info("OSI mode supported.\n");
@@ -739,6 +750,7 @@ static int __init psci_1_0_init(const struct device_node *np)
 		/* Default to PC mode. */
 		psci_set_osi_mode(false);
 	}
+	boot_mark(0xAA);	/* BISECT: past OSI setup */
 
 	return 0;
 }
