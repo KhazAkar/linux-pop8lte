@@ -44,6 +44,17 @@ extern volatile u32 bootmark_irq_done;	/* el1h_64_irq_handler completions */
 extern volatile u32 bootmark_timer_cnt;	/* arch-timer IRQ handler invocations (0 = tick dead) */
 extern volatile u32 bootmark_timer_irq;	/* hwirq of the arch-timer event PPI/SPI in use */
 
+/* Durable wire channel: boot_mark also bit-bangs "Mxx" on gpio4 (the
+ * DSLogic ch2 line) via TLMM, timed off CNTPCT_EL0. The sigrok capture is
+ * host-side, so it survives the WDT bite unlike DRAM marks (fire53/54:
+ * .data lines past a point die dirty in L2; civac only reaches PoC=L2).
+ * TLMM pages are ioremapped in setup_arch; NULL until then. */
+extern volatile u32 *bootmark_tlmm_cfg;
+extern volatile u32 *bootmark_tlmm_inout;
+extern volatile u32 *bootmark_out_set;
+extern volatile u32 *bootmark_out_clr;
+void bootmark_bb(u32 id);
+
 static inline void bootmark_clean(volatile void *addr)
 {
 	/* fire52: marks past 0xC5 were lost across the WDT bite while later
@@ -62,6 +73,7 @@ static inline void boot_mark(u32 id)
 	 * mark lines die while streaming logbuf writes survive in DRAM).
 	 * The logbuf is the durable channel - mirror every mark into it. */
 	printk(KERN_INFO "BM%02x\n", id);
+	bootmark_bb(id);
 }
 
 #endif /* _ASM_ARM64_BOOTMARK_H */

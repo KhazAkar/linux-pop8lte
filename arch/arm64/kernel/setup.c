@@ -48,6 +48,49 @@ volatile u32 bootmark_irq_cnt;
 volatile u32 bootmark_irq_done;
 volatile u32 bootmark_timer_cnt;
 volatile u32 bootmark_timer_irq;
+volatile u32 *bootmark_tlmm_cfg;
+volatile u32 *bootmark_tlmm_inout;
+volatile u32 *bootmark_out_set;
+volatile u32 *bootmark_out_clr;
+
+/* bootmark_bb: bit-bang "Mxx" on gpio4 as 115200 8N1 (DSLogic ch2 line).
+ * Bit time = 167 CNTPCT_EL0 ticks @19.2MHz. Same wiring as el3rt's
+ * uart_bb_init/uart_putc_bb (TLMM 0x01004000 cfg, 0x01200040/20 OUT).
+ * Time-bounded spin per bit, so it cannot hang. */
+void bootmark_bb(u32 id)
+{
+	static const char hex[] = "0123456789abcdef";
+	u32 bytes[3];
+	int i, b;
+	u64 t;
+
+	if (!bootmark_out_set || !bootmark_out_clr)
+		return;
+	bytes[0] = 'M';
+	bytes[1] = hex[(id >> 4) & 0xf];
+	bytes[2] = hex[id & 0xf];
+	for (i = 0; i < 3; i++) {
+		u32 v = bytes[i];
+
+		t = read_sysreg(cntpct_el0);
+		*bootmark_out_clr = 0x10;	/* start bit: low */
+		while (read_sysreg(cntpct_el0) - t < 167)
+			cpu_relax();
+		for (b = 0; b < 8; b++) {
+			t = read_sysreg(cntpct_el0);
+			if (v & (1u << b))
+				*bootmark_out_set = 0x10;
+			else
+				*bootmark_out_clr = 0x10;
+			while (read_sysreg(cntpct_el0) - t < 167)
+				cpu_relax();
+		}
+		t = read_sysreg(cntpct_el0);
+		*bootmark_out_set = 0x10;	/* stop bit: high */
+		while (read_sysreg(cntpct_el0) - t < 167)
+			cpu_relax();
+	}
+}
 #include <asm/cpu.h>
 #include <asm/cputype.h>
 #include <asm/daifflags.h>
@@ -348,6 +391,23 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 
 	paging_init();
 	boot_mark(0x95);	/* BISECT: past paging_init */
+
+	/* BISECT: wire channel - ioremap the TLMM pages so boot_mark can
+	 * bit-bang marks on gpio4 post-MMU (survives the WDT bite via the
+	 * host-side sigrok capture). */
+	{
+		void __iomem *tlmm = ioremap(0x01000000, 0x210000);
+
+		if (tlmm) {
+			bootmark_tlmm_cfg   = (volatile u32 *)((char *)tlmm + 0x4000);
+			bootmark_tlmm_inout = (volatile u32 *)((char *)tlmm + 0x4004);
+			bootmark_out_set    = (volatile u32 *)((char *)tlmm + 0x200040);
+			bootmark_out_clr    = (volatile u32 *)((char *)tlmm + 0x200020);
+			*bootmark_tlmm_cfg = 0x2C0;	/* gpio4: func0, 8mA, out */
+			*bootmark_tlmm_inout = 1;	/* output enable */
+			*bootmark_out_set = 0x10;	/* idle high */
+		}
+	}
 
 	acpi_table_upgrade();
 
