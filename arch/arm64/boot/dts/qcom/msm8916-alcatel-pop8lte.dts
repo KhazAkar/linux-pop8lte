@@ -22,6 +22,7 @@
 
 	chosen {
 		stdout-path = "serial0";
+		bootargs = "console=tty0 console=ttyMSM0,115200 earlycon lk2nd.pass-simplefb lk2nd.pass-ramoops panic=1 maxcpus=1 nokaslr";
 	};
 
 	memory@80000000 {
@@ -39,6 +40,15 @@
 			no-map;
 
 			qcom,client-id = <1>;
+		};
+
+		/* pop8lte resident A64-EL3 runtime: staged by lk2nd, entered via
+		 * VA0-remap warm reset. no-map keeps the kernel from reusing
+		 * the live vectors/handlers; DRAM content survives warm resets
+		 * so postmortem markers are readable after a reboot. */
+		a64rt@9F000000 {
+			reg = <0x0 0x9F000000 0x0 0x10000>;
+			no-map;
 		};
 	};
 
