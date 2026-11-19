@@ -743,19 +743,12 @@ static noinline void __ref __noreturn rest_init(void)
 	bootmark_last = 0xE4;	/* BISECT store-only: past boot_mark(0xE9) */
 	bootmark_clean(&bootmark_last);
 
-	/* fire65: BOOTMARK_LAST=0xE4 stable (8/8) - the hang is inside
-	 * complete(&kthreadd_done). Inline it with store-only marks to see
-	 * whether the spinlock itself spins (0xE7 never lands). */
-	{
-		unsigned long flags;
-
-		raw_spin_lock_irqsave(&kthreadd_done.wait.lock, flags);
-		bootmark_last = 0xE7;	/* BISECT: wait.lock acquired */
-		bootmark_clean(&bootmark_last);
-		if (kthreadd_done.done != UINT_MAX)
-			kthreadd_done.done++;
-		raw_spin_unlock_irqrestore(&kthreadd_done.wait.lock, flags);
-	}
+	/* fire66: the inlined raw_spin_lock_irqsave(&kthreadd_done.wait.lock)
+	 * spins forever - 0xE7 never lands although no waiter can exist yet
+	 * (pid1 has not been scheduled). Bypass the lock: wait side only
+	 * checks !x->done (kernel/sched/completion.c:84), so done=1 is a
+	 * valid complete() here. */
+	kthreadd_done.done = 1;
 	bootmark_last = 0xE5;	/* BISECT store-only: past complete() */
 	bootmark_clean(&bootmark_last);
 	boot_mark(0xD9);	/* BISECT: kthreadd_done completed */
