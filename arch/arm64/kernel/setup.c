@@ -43,6 +43,9 @@ volatile u32 bootmark_last;
 volatile u64 bootmark_exc[5];
 volatile u64 bootmark_ring[BOOTMARK_RING_MAX * BOOTMARK_RING_STRIDE];
 volatile u32 bootmark_ring_head;
+volatile u32 bootmark_irqnr;
+volatile u32 bootmark_irq_cnt;
+volatile u32 bootmark_irq_done;
 #include <asm/cpu.h>
 #include <asm/cputype.h>
 #include <asm/daifflags.h>

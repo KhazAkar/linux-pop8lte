@@ -46,6 +46,7 @@
 #include <asm/exception.h>
 #include <asm/smp_plat.h>
 #include <asm/virt.h>
+#include <asm/bootmark.h>
 
 #include "irq-gic-common.h"
 
@@ -340,6 +341,14 @@ static void __exception_irq_entry gic_handle_irq(struct pt_regs *regs)
 	do {
 		irqstat = readl_relaxed(cpu_base + GIC_CPU_INTACK);
 		irqnr = irqstat & GICC_IAR_INT_ID_MASK;
+
+		/* BISECT 2026-11-19: name the storming INTID (fire49/50: first
+		 * IRQ after local_irq_enable never returned; if this loop spins
+		 * on a level-pending INTID, irqnr holds it and irq_cnt explodes */
+		bootmark_irqnr = irqnr;
+		bootmark_irq_cnt++;
+		bootmark_clean(&bootmark_irqnr);
+		bootmark_clean(&bootmark_irq_cnt);
 
 		if (unlikely(irqnr >= 1020))
 			break;

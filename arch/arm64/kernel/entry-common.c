@@ -517,16 +517,13 @@ static void noinstr bisect_record_el1_exc(u64 flag)
 
 	if (h < BOOTMARK_RING_MAX) {
 		volatile u64 *r = &bootmark_ring[h * BOOTMARK_RING_STRIDE];
-		u32 hppir = 0;
 
-		if (flag == BOOTMARK_EXC_IRQ)
-			hppir = *(volatile u32 *)GICC_HPPIR_PA;
 		r[0] = flag;
 		r[1] = read_sysreg(esr_el1);
 		r[2] = read_sysreg(elr_el1);
 		r[3] = read_sysreg(far_el1);
 		r[4] = read_sysreg(spsr_el1);
-		r[5] = hppir;
+		r[5] = 0;
 		bootmark_clean(&r[0]);
 		bootmark_clean(&r[1]);
 		bootmark_clean(&r[2]);
@@ -612,6 +609,8 @@ asmlinkage void noinstr el1h_64_irq_handler(struct pt_regs *regs)
 {
 	bisect_record_el1_exc(BOOTMARK_EXC_IRQ);
 	el1_interrupt(regs, handle_arch_irq);
+	bootmark_irq_done++;
+	bootmark_clean(&bootmark_irq_done);
 }
 
 asmlinkage void noinstr el1h_64_fiq_handler(struct pt_regs *regs)

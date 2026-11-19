@@ -23,19 +23,23 @@
 #define BOOTMARK_EXC_SERR	0xE3	/* first EL1 SError */
 
 /* Exception ring: every EL1 exception appends {flag, esr, elr, far, spsr,
- * hppir} (6 u64), up to BOOTMARK_RING_MAX records. hppir is GICC_HPPIR
- * (non-acking) sampled on IRQ entries - it names the INTID that stormed.
- * fire49: first IRQ after local_irq_enable never returned (ELR pinned at
- * the 0xC6 store), so the hang is inside gic_handle_irq's do-while; the
- * ring tells whether it stormed on one INTID or faulted mid-handler. */
+ * rsvd} (6 u64), up to BOOTMARK_RING_MAX records. fire49: first IRQ after
+ * local_irq_enable never returned (ELR pinned at the 0xC6 store), so the
+ * hang is inside gic_handle_irq's do-while; the ring tells whether the
+ * handler faulted mid-way. NB: the INTID is recorded separately in
+ * bootmark_irqnr by gic_handle_irq itself - fire50 showed a raw PA read
+ * of GICC_HPPIR from the noinstr recorder faults (MMIO is not in the
+ * linear map; FAR=0x0b002018, ESR=0x96000004), so do not touch MMIO there. */
 #define BOOTMARK_RING_MAX	8
 #define BOOTMARK_RING_STRIDE	6
-#define GICC_HPPIR_PA		0x0B002018UL	/* GICv2 cpu iface (DT reg 0x0b002000) + 0x18 */
 
 extern volatile u32 bootmark_last;	/* latest C-side progress mark id */
 extern volatile u64 bootmark_exc[5];	/* flag, esr_el1, elr_el1, far_el1, spsr_el1 */
 extern volatile u64 bootmark_ring[BOOTMARK_RING_MAX * BOOTMARK_RING_STRIDE];
 extern volatile u32 bootmark_ring_head;
+extern volatile u32 bootmark_irqnr;	/* last INTID read from GICC_IAR in gic_handle_irq */
+extern volatile u32 bootmark_irq_cnt;	/* GICC_IAR reads in gic_handle_irq (storm = huge) */
+extern volatile u32 bootmark_irq_done;	/* el1h_64_irq_handler completions */
 
 static inline void bootmark_clean(volatile void *addr)
 {
