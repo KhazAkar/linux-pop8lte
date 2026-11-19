@@ -495,21 +495,47 @@ static void noinstr bisect_record_el1_exc(u64 flag)
 	 * returns immediately instead of looping on the vector. */
 	static u64 bisect_exc_seen;
 
-	if (bisect_exc_seen)
-		return;
-	bisect_exc_seen = 1;
-	if (m[0] != 0)
-		return;
-	m[0] = flag;
-	m[1] = read_sysreg(esr_el1);
-	m[2] = read_sysreg(elr_el1);
-	m[3] = read_sysreg(far_el1);
-	m[4] = read_sysreg(spsr_el1);
-	bootmark_clean(&m[0]);
-	bootmark_clean(&m[1]);
-	bootmark_clean(&m[2]);
-	bootmark_clean(&m[3]);
-	bootmark_clean(&m[4]);
+	if (!bisect_exc_seen) {
+		bisect_exc_seen = 1;
+		if (m[0] == 0) {
+			m[0] = flag;
+			m[1] = read_sysreg(esr_el1);
+			m[2] = read_sysreg(elr_el1);
+			m[3] = read_sysreg(far_el1);
+			m[4] = read_sysreg(spsr_el1);
+			bootmark_clean(&m[0]);
+			bootmark_clean(&m[1]);
+			bootmark_clean(&m[2]);
+			bootmark_clean(&m[3]);
+			bootmark_clean(&m[4]);
+		}
+	}
+
+	/* ring: record every exception (up to BOOTMARK_RING_MAX) so a fault
+	 * inside the IRQ handler is visible after the IRQ entry itself */
+	u32 h = bootmark_ring_head;
+
+	if (h < BOOTMARK_RING_MAX) {
+		volatile u64 *r = &bootmark_ring[h * BOOTMARK_RING_STRIDE];
+		u32 hppir = 0;
+
+		if (flag == BOOTMARK_EXC_IRQ)
+			hppir = *(volatile u32 *)GICC_HPPIR_PA;
+		r[0] = flag;
+		r[1] = read_sysreg(esr_el1);
+		r[2] = read_sysreg(elr_el1);
+		r[3] = read_sysreg(far_el1);
+		r[4] = read_sysreg(spsr_el1);
+		r[5] = hppir;
+		bootmark_clean(&r[0]);
+		bootmark_clean(&r[1]);
+		bootmark_clean(&r[2]);
+		bootmark_clean(&r[3]);
+		bootmark_clean(&r[4]);
+		bootmark_clean(&r[5]);
+		bootmark_ring_head = h + 1;
+		bootmark_clean(&bootmark_ring_head);
+	}
 }
 
 asmlinkage void noinstr el1h_64_sync_handler(struct pt_regs *regs)

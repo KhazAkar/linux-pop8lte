@@ -41,6 +41,8 @@
  * (see asm/bootmark.h); read back post-fire via PA = VA - PAGE_OFFSET. */
 volatile u32 bootmark_last;
 volatile u64 bootmark_exc[5];
+volatile u64 bootmark_ring[BOOTMARK_RING_MAX * BOOTMARK_RING_STRIDE];
+volatile u32 bootmark_ring_head;
 #include <asm/cpu.h>
 #include <asm/cputype.h>
 #include <asm/daifflags.h>
