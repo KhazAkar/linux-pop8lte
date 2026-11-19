@@ -268,7 +268,7 @@ SYM_FUNC_START_LOCAL(__primary_switched)
 	mov	x0, x20
 	bl	finalise_el2			// Prefer VHE if possible
 	ldp	x29, x30, [sp], #16
-	MARK 0x77, 1				// BISECT: about to call start_kernel
+	MARK 0x77, 0				// BISECT: about to call start_kernel (post=0: idmap maps 0x9F00F000 NC; the old post=1 VA 0xffff80001f00f500 was wrong for 48-bit VA and faulted - fire38)
 	bl	start_kernel
 	ASM_BUG()
 SYM_FUNC_END(__primary_switched)
@@ -585,7 +585,7 @@ SYM_FUNC_START_LOCAL(__primary_switch)
 	mov	x0, x20				// pass the full boot status
 	mov	x1, x21				// pass the FDT
 	bl	__pi_early_map_kernel		// Map and relocate the kernel
-	MARK 0x66, 1				// BISECT: kernel mapped (post-KASLR)
+	MARK 0x66, 0				// BISECT: kernel mapped (post=0, see 0x77 note)
 
 	ldr	x8, =__primary_switched
 	adrp	x0, KERNEL_START		// __pa(KERNEL_START)
