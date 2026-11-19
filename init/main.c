@@ -739,6 +739,7 @@ static noinline void __ref __noreturn rest_init(void)
 	 * already, but it's stuck on the kthreadd_done completion.
 	 */
 	system_state = SYSTEM_SCHEDULING;
+	boot_mark(0xE9);	/* BISECT: system_state set, about to complete() */
 
 	complete(&kthreadd_done);
 	boot_mark(0xD9);	/* BISECT: kthreadd_done completed */
@@ -1066,21 +1067,6 @@ void start_kernel(void)
 			*bootmark_tlmm_inout = 1;	/* output enable */
 			*bootmark_out_set = 0x10;	/* idle high */
 		}
-	}
-
-	/* fire61: re-enable the WDT bark INTIDs 35/36 (secure FIQ at EL3).
-	 * gic_dist_config() inside init_IRQ (0xC3) clears ALL distributor
-	 * enable banks, wiping the bark el3rt armed pre-eret - fire60 had
-	 * BARK_CNT=0, no FIQ, return only via the 32s bite. SPI enable regs
-	 * are non-banked, so an NS write reaches the same physical bits.
-	 * With the bark on, wdt_fiq fires ~8s into the kernel (el3rt set
-	 * BARK_TIME=0x40000 pre-eret), prints 'B'+ELR_EL3 (the hang PC) on
-	 * the gpio4 wire, then sys_reset -> fastboot postmortem. */
-	{
-		void __iomem *gicd = ioremap(0x0B000000, 0x1000);
-
-		if (gicd)
-			writel_relaxed(0x18, gicd + 0x104);	/* ISENABLER1: INTIDs 35/36 */
 	}
 
 	/*
