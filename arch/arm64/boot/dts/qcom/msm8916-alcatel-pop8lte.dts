@@ -22,7 +22,9 @@
 
 	chosen {
 		stdout-path = "serial0";
-		bootargs = "console=tty0 console=ttyMSM0,115200 earlycon lk2nd.pass-simplefb lk2nd.pass-ramoops panic=1 maxcpus=1 nokaslr";
+		/* fire70: unpin maxcpus=1 (test SMP bring-up of cpu1-3 via PSCI);
+		 * nokaslr dropped too - no-op until CONFIG_RANDOMIZE_BASE=y */
+		bootargs = "console=tty0 console=ttyMSM0,115200 earlycon lk2nd.pass-simplefb lk2nd.pass-ramoops panic=1";
 	};
 
 	memory@80000000 {
