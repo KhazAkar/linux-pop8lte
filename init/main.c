@@ -740,12 +740,14 @@ static noinline void __ref __noreturn rest_init(void)
 	system_state = SYSTEM_SCHEDULING;
 
 	complete(&kthreadd_done);
+	boot_mark(0xD9);	/* BISECT: kthreadd_done completed */
 
 	/*
 	 * The boot idle thread must execute schedule()
 	 * at least once to get things moving:
 	 */
 	schedule_preempt_disabled();
+	boot_mark(0xDA);	/* BISECT: boot cpu went through schedule() */
 	/* Call into cpu_idle with preempt disabled */
 	cpu_startup_entry(CPUHP_ONLINE);
 }
@@ -1483,6 +1485,7 @@ static int __ref kernel_init(void *unused)
 {
 	int ret;
 
+	boot_mark(0xDF);	/* BISECT: pid1 kernel_init running */
 	/*
 	 * Wait until kthreadd is all set-up.
 	 */
@@ -1589,16 +1592,19 @@ static noinline void __init kernel_init_freeable(void)
 	smp_prepare_cpus(setup_max_cpus);
 
 	workqueue_init();
+	boot_mark(0xDB);	/* BISECT: past workqueue_init */
 
 	init_mm_internals();
 
 	rcu_init_tasks_generic();
 	do_pre_smp_initcalls();
 	lockup_detector_init();
+	boot_mark(0xDC);	/* BISECT: past early initcalls + lockup detector */
 
 	smp_init();
 	boot_mark(0xD4);	/* BISECT: past smp_init */
 	sched_init_smp();
+	boot_mark(0xDD);	/* BISECT: past sched_init_smp */
 
 	workqueue_init_topology();
 	async_init();
