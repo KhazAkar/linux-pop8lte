@@ -17,6 +17,7 @@
 #define _ASM_ARM64_BOOTMARK_H
 
 #include <linux/types.h>
+#include <linux/printk.h>
 
 #define BOOTMARK_EXC_FLAG	0xE1	/* first EL1 sync exception */
 #define BOOTMARK_EXC_IRQ	0xE2	/* first EL1 IRQ entry */
@@ -54,6 +55,11 @@ static inline void boot_mark(u32 id)
 {
 	bootmark_last = id;
 	bootmark_clean(&bootmark_last);
+	/* fire53: .data marks past 0xC5 are lost across the WDT bite (civac
+	 * only reaches PoC = L2 on A53; the bite does not flush L2, so dirty
+	 * mark lines die while streaming logbuf writes survive in DRAM).
+	 * The logbuf is the durable channel - mirror every mark into it. */
+	printk(KERN_INFO "BM%02x\n", id);
 }
 
 #endif /* _ASM_ARM64_BOOTMARK_H */
