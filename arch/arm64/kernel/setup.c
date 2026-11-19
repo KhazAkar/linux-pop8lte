@@ -34,6 +34,7 @@
 #include <linux/mm.h>
 
 #include <asm/acpi.h>
+#include <asm/bootmark.h>
 #include <asm/fixmap.h>
 #include <asm/cpu.h>
 #include <asm/cputype.h>
@@ -354,6 +355,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	init_bootcpu_ops();
 	smp_init_cpus();
 	smp_build_mpidr_hash();
+	boot_mark(0x80);	/* BISECT: setup_arch done (after psci_dt_init) */
 
 #ifdef CONFIG_ARM64_SW_TTBR0_PAN
 	/*

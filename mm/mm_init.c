@@ -34,6 +34,7 @@
 #include "slab.h"
 #include "shuffle.h"
 
+#include <asm/bootmark.h>
 #include <asm/setup.h>
 
 #ifdef CONFIG_DEBUG_MEMORY_INIT
@@ -1826,6 +1827,7 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 			((u64)end_pfn << PAGE_SHIFT) - 1);
 		subsection_map_init(start_pfn, end_pfn - start_pfn);
 	}
+	boot_mark(0x82);	/* BISECT: past the Early-memory-node-ranges loop */
 
 	/* Initialise every node */
 	mminit_verify_pageflags_layout();
@@ -1857,6 +1859,7 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 
 	calc_nr_kernel_pages();
 	memmap_init();
+	boot_mark(0x83);	/* BISECT: free_area_init done */
 
 	/* disable hash distribution for systems with a single node */
 	fixup_hashdist();
@@ -2637,6 +2640,7 @@ void __init mm_core_init(void)
 {
 	/* Initializations relying on SMP setup */
 	BUILD_BUG_ON(MAX_ZONELISTS > 2);
+	boot_mark(0x81);	/* BISECT: mm_core_init entry (setup_arch returned) */
 	build_all_zonelists(NULL);
 	page_alloc_init_cpuhp();
 

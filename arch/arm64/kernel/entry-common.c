@@ -15,6 +15,7 @@
 #include <linux/sched/debug.h>
 #include <linux/thread_info.h>
 
+#include <asm/bootmark.h>
 #include <asm/cpufeature.h>
 #include <asm/daifflags.h>
 #include <asm/esr.h>
@@ -482,10 +483,34 @@ static void noinstr el1_fpac(struct pt_regs *regs, unsigned long esr)
 	exit_to_kernel_mode(regs);
 }
 
+/* BISECT 2026-11-19: record the first EL1 sync/serror exception (ESR/ELR/
+ * FAR/SPSR) to the el3rt postmortem page, cleaned to PoC so it survives the
+ * WDT warm reset. fire41: kernel reached mm_core_init/free_area_init and
+ * stopped with a truncated printk record; the fault report itself was lost
+ * in dirty L2 lines, so we capture it at the vector instead. */
+static void noinstr bisect_record_el1_exc(void)
+{
+	volatile u64 *m = (volatile u64 *)BOOTMARK_EXC_VA;
+
+	if (m[0] != 0)
+		return;
+	m[0] = BOOTMARK_EXC_FLAG;
+	m[1] = read_sysreg(esr_el1);
+	m[2] = read_sysreg(elr_el1);
+	m[3] = read_sysreg(far_el1);
+	m[4] = read_sysreg(spsr_el1);
+	bootmark_clean(&m[0]);
+	bootmark_clean(&m[1]);
+	bootmark_clean(&m[2]);
+	bootmark_clean(&m[3]);
+	bootmark_clean(&m[4]);
+}
+
 asmlinkage void noinstr el1h_64_sync_handler(struct pt_regs *regs)
 {
 	unsigned long esr = read_sysreg(esr_el1);
 
+	bisect_record_el1_exc();
 	switch (ESR_ELx_EC(esr)) {
 	case ESR_ELx_EC_DABT_CUR:
 	case ESR_ELx_EC_IABT_CUR:
@@ -565,6 +590,7 @@ asmlinkage void noinstr el1h_64_error_handler(struct pt_regs *regs)
 {
 	unsigned long esr = read_sysreg(esr_el1);
 
+	bisect_record_el1_exc();
 	local_daif_restore(DAIF_ERRCTX);
 	arm64_enter_nmi(regs);
 	do_serror(regs, esr);
