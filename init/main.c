@@ -743,7 +743,19 @@ static noinline void __ref __noreturn rest_init(void)
 	bootmark_last = 0xE4;	/* BISECT store-only: past boot_mark(0xE9) */
 	bootmark_clean(&bootmark_last);
 
-	complete(&kthreadd_done);
+	/* fire65: BOOTMARK_LAST=0xE4 stable (8/8) - the hang is inside
+	 * complete(&kthreadd_done). Inline it with store-only marks to see
+	 * whether the spinlock itself spins (0xE7 never lands). */
+	{
+		unsigned long flags;
+
+		raw_spin_lock_irqsave(&kthreadd_done.wait.lock, flags);
+		bootmark_last = 0xE7;	/* BISECT: wait.lock acquired */
+		bootmark_clean(&bootmark_last);
+		if (kthreadd_done.done != UINT_MAX)
+			kthreadd_done.done++;
+		raw_spin_unlock_irqrestore(&kthreadd_done.wait.lock, flags);
+	}
 	bootmark_last = 0xE5;	/* BISECT store-only: past complete() */
 	bootmark_clean(&bootmark_last);
 	boot_mark(0xD9);	/* BISECT: kthreadd_done completed */
