@@ -43,7 +43,11 @@ extern volatile u32 bootmark_irq_done;	/* el1h_64_irq_handler completions */
 
 static inline void bootmark_clean(volatile void *addr)
 {
-	asm volatile("dc civac, %0" : : "r"(addr) : "memory");
+	/* fire52: marks past 0xC5 were lost across the WDT bite while later
+	 * logbuf records survived - civac without a DSB does not guarantee
+	 * completion before the reset, so the line can still be dirty in L2.
+	 * DSB SY makes the clean complete before the store returns. */
+	asm volatile("dc civac, %0\n\tdsb sy" : : "r"(addr) : "memory");
 }
 
 static inline void boot_mark(u32 id)
