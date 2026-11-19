@@ -15,6 +15,7 @@
 #include <linux/sched/task.h>
 #include <linux/kthread.h>
 #include <linux/completion.h>
+#include <asm/bootmark.h>
 #include <linux/err.h>
 #include <linux/cgroup.h>
 #include <linux/cpuset.h>
@@ -739,6 +740,8 @@ EXPORT_SYMBOL(kthread_stop_put);
 int kthreadd(void *unused)
 {
 	struct task_struct *tsk = current;
+
+	boot_mark(0xCF);	/* BISECT: kthreadd running */
 
 	/* Setup a clean context for our children to inherit. */
 	set_task_comm(tsk, "kthreadd");

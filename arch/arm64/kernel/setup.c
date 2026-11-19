@@ -46,6 +46,8 @@ volatile u32 bootmark_ring_head;
 volatile u32 bootmark_irqnr;
 volatile u32 bootmark_irq_cnt;
 volatile u32 bootmark_irq_done;
+volatile u32 bootmark_timer_cnt;
+volatile u32 bootmark_timer_irq;
 #include <asm/cpu.h>
 #include <asm/cputype.h>
 #include <asm/daifflags.h>

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+#include <asm/bootmark.h>
 /*
  * Generic entry points for the idle threads and
  * implementation of the idle task scheduling class.
@@ -418,6 +419,7 @@ EXPORT_SYMBOL_GPL(play_idle_precise);
 void cpu_startup_entry(enum cpuhp_state state)
 {
 	current->flags |= PF_IDLE;
+	boot_mark(0xD8);	/* BISECT: boot cpu enters idle loop */
 	arch_cpu_idle_prepare();
 	cpuhp_online_idle(state);
 	while (1)

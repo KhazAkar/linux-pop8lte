@@ -31,6 +31,7 @@
 
 #include <asm/arch_timer.h>
 #include <asm/virt.h>
+#include <asm/bootmark.h>
 
 #include <clocksource/arm_arch_timer.h>
 
@@ -663,10 +664,13 @@ static bool arch_timer_counter_has_wa(void)
 #endif /* CONFIG_ARM_ARCH_TIMER_OOL_WORKAROUND */
 
 static __always_inline irqreturn_t timer_handler(const int access,
+
 					struct clock_event_device *evt)
 {
 	unsigned long ctrl;
 
+	bootmark_timer_cnt++;	/* BISECT: did the tick ever fire? */
+	bootmark_clean(&bootmark_timer_cnt);
 	ctrl = arch_timer_reg_read(access, ARCH_TIMER_REG_CTRL, evt);
 	if (ctrl & ARCH_TIMER_CTRL_IT_STAT) {
 		ctrl |= ARCH_TIMER_CTRL_IT_MASK;
@@ -1246,6 +1250,8 @@ static int __init arch_timer_register(void)
 	}
 
 	ppi = arch_timer_ppi[arch_timer_uses_ppi];
+	bootmark_timer_irq = ppi;
+	bootmark_clean(&bootmark_timer_irq);
 	switch (arch_timer_uses_ppi) {
 	case ARCH_TIMER_VIRT_PPI:
 		err = request_percpu_irq(ppi, arch_timer_handler_virt,
