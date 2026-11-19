@@ -201,6 +201,11 @@ static void __init map_fdt(u64 fdt)
 	dsb(ishst);
 }
 
+/* BISECT 2026-11-18: pi boot markers - store to PA 0x9F00F510+i*4 on the
+ * el3rt postmortem page, which create_init_idmap maps RW in the init idmap.
+ * Read postmortem via readl. */
+#define PI_MARK(n) (*(volatile unsigned int *)(0x9F00F510UL + 4 * (n)) = 0xB0 + (n))
+
 asmlinkage void __init early_map_kernel(u64 boot_status, void *fdt)
 {
 	static char const chosen_str[] __initconst = "/chosen";
@@ -210,14 +215,18 @@ asmlinkage void __init early_map_kernel(u64 boot_status, void *fdt)
 	int va_bits = VA_BITS;
 	int chosen;
 
+	PI_MARK(0);
 	map_fdt((u64)fdt);
+	PI_MARK(1);
 
 	/* Clear BSS and the initial page tables */
 	memset(__bss_start, 0, (u64)init_pg_end - (u64)__bss_start);
+	PI_MARK(2);
 
 	/* Parse the command line for CPU feature overrides */
 	chosen = fdt_path_offset(fdt, chosen_str);
 	init_feature_override(boot_status, fdt, chosen);
+	PI_MARK(3);
 
 	if (IS_ENABLED(CONFIG_ARM64_64K_PAGES) && !cpu_has_lva()) {
 		va_bits = VA_BITS_MIN;
@@ -249,5 +258,7 @@ asmlinkage void __init early_map_kernel(u64 boot_status, void *fdt)
 		remap_idmap_for_lpa2();
 
 	va_base = KIMAGE_VADDR + kaslr_offset;
+	PI_MARK(4);
 	map_kernel(kaslr_offset, va_base - pa_base, root_level);
+	PI_MARK(5);
 }

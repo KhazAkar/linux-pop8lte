@@ -92,14 +92,34 @@ asmlinkage u64 __init create_init_idmap(pgd_t *pg_dir, pteval_t clrmask)
 	u64 ptep = (u64)pg_dir + PAGE_SIZE;
 	pgprot_t text_prot = PAGE_KERNEL_ROX;
 	pgprot_t data_prot = PAGE_KERNEL;
+	/* BISECT 2026-11-18: el3rt region must be NON-CACHEABLE so that
+	 * post-MMU-on marker/fault stores reach DRAM immediately and survive
+	 * the WDT warm reset (which invalidates dcache without flushing). */
+	pgprot_t nc_prot = __pgprot((pgprot_val(PAGE_KERNEL_EXEC) & ~PTE_ATTRINDX(7)) |
+				   PTE_ATTRINDX(MT_NORMAL_NC));
 
 	pgprot_val(text_prot) &= ~clrmask;
 	pgprot_val(data_prot) &= ~clrmask;
+	pgprot_val(nc_prot) &= ~clrmask;
 
 	map_range(&ptep, (u64)_stext, (u64)__initdata_begin, (u64)_stext,
 		  text_prot, IDMAP_ROOT_LEVEL, (pte_t *)pg_dir, false, 0);
 	map_range(&ptep, (u64)__initdata_begin, (u64)_end, (u64)__initdata_begin,
 		  data_prot, IDMAP_ROOT_LEVEL, (pte_t *)pg_dir, false, 0);
+	/* BISECT 2026-11-18: map the whole el3rt page (PA 0x9F000000-0x9F010000)
+	 * RWX non-cacheable so that (a) early boot code can store progress
+	 * markers post-MMU-on (visible in DRAM even after a WDT reset) and
+	 * (b) the EL1/EL2 vector pages (VBAR 0x9F008000 / 0x9F007800) are
+	 * executable, so a post-MMU fault is caught by el3rt. */
+	map_range(&ptep, 0x9F000000UL, 0x9F010000UL, 0x9F000000UL,
+		  nc_prot, IDMAP_ROOT_LEVEL, (pte_t *)pg_dir, false, 0);
+	/* fire39: map TLMM (PA 0x01000000-0x01300000: GPIO4 cfg 0x01004000,
+	 * OUT_SET/CLR 0x01200040/0x01200020) NC RWX as well, so el3rt's
+	 * el1_fault bit-bang report works post-MMU-on. Before this the TLMM
+	 * write took a translation fault and re-entered el1_fault, which
+	 * overwrote the ORIGINAL fault's ESR/ELR/FAR (fire38). */
+	map_range(&ptep, 0x01000000UL, 0x01300000UL, 0x01000000UL,
+		  nc_prot, IDMAP_ROOT_LEVEL, (pte_t *)pg_dir, false, 0);
 
 	return ptep;
 }

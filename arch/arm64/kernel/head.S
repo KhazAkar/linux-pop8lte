@@ -81,6 +81,30 @@
 	 *  x20        primary_entry() .. __primary_switch()    CPU boot mode
 	 *  x21        primary_entry() .. start_kernel()        FDT pointer passed at boot in x0
 	 */
+/* BISECT 2026-11-18: boot progress marker - stores id to 0x9F00F500.
+ * post=0: pre-MMU, identity VA=PA. post=1: after full map, linear VA of
+ * 0x9F00F500 = 0xffff80001f00f500. Saves x9/x10 on the early stack. */
+.macro MARK id, post
+	stp	x9, x10, [sp, #-16]!
+.if \post
+	movz	x9, #0xF500
+	movk	x9, #0x1F00, lsl #16
+	movk	x9, #0x8000, lsl #32
+	movk	x9, #0xFFFF, lsl #48
+.else
+	movz	x9, #0xF500
+	movk	x9, #0x9F00, lsl #16
+.endif
+	movz	w10, #\id
+	str	w10, [x9]
+	dc	cvac, x9		// BISECT: clean marker line to PoC (survives WDT reset)
+	ldp	x9, x10, [sp], #16
+.endm
+
+/* BISECT 2026-11-18: post-MMU markers use the plain MARK macro - the init
+ * idmap now maps the el3rt page (0x9F00F000) RW, so stores to 0x9F00F500
+ * work both pre- and post-MMU-on. */
+
 SYM_CODE_START(primary_entry)
 	bl	record_mmu_state
 	bl	preserve_boot_args
@@ -88,6 +112,7 @@ SYM_CODE_START(primary_entry)
 	adrp	x1, early_init_stack
 	mov	sp, x1
 	mov	x29, xzr
+	MARK 0x11, 0				// BISECT: primary_entry, sp ready
 	adrp	x0, init_idmap_pg_dir
 	mov	x1, xzr
 	bl	__pi_create_init_idmap
@@ -115,9 +140,11 @@ SYM_CODE_START(primary_entry)
 	adr_l	x2, dcache_clean_poc
 	blr	x2
 
+	MARK 0x22, 0				// BISECT: idmap created
 1:	mov	x0, x19
 	bl	init_kernel_el			// w0=cpu_boot_mode
 	mov	x20, x0
+	MARK 0x33, 0				// BISECT: init_kernel_el done
 
 	/*
 	 * The following calls CPU setup code, see arch/arm64/mm/proc.S for
@@ -126,6 +153,7 @@ SYM_CODE_START(primary_entry)
 	 * the TCR will have been set.
 	 */
 	bl	__cpu_setup			// initialise processor
+	MARK 0x44, 0				// BISECT: __cpu_setup done
 	b	__primary_switch
 SYM_CODE_END(primary_entry)
 
@@ -240,6 +268,7 @@ SYM_FUNC_START_LOCAL(__primary_switched)
 	mov	x0, x20
 	bl	finalise_el2			// Prefer VHE if possible
 	ldp	x29, x30, [sp], #16
+	MARK 0x77, 1				// BISECT: about to call start_kernel
 	bl	start_kernel
 	ASM_BUG()
 SYM_FUNC_END(__primary_switched)
@@ -476,11 +505,36 @@ SYM_FUNC_START(__enable_mmu)
 	b.lt    __no_granule_support
 	cmp     x3, #ID_AA64MMFR0_EL1_TGRAN_SUPPORTED_MAX
 	b.gt    __no_granule_support
+	MARK 0x57, 0				// BISECT: past granule check
 	phys_to_ttbr x2, x2
 	msr	ttbr0_el1, x2			// load TTBR0
+	MARK 0x58, 0				// BISECT: TTBR0 loaded
 	load_ttbr1 x1, x1, x3
+	MARK 0x59, 0				// BISECT: TTBR1 loaded
+	/* BISECT 2026-11-18: dump EL1 sysregs pre-MMU-on to 0x9F00F540+:
+	 * +0x00 TCR_EL1, +0x08 SCTLR_EL1, +0x10 TTBR0_EL1, +0x18 TTBR1_EL1,
+	 * +0x20 ID_AA64MMFR0_EL1, +0x28 MAIR_EL1, +0x30 VBAR_EL1, +0x38 CurrentEL */
+	movz	x10, #0xF540
+	movk	x10, #0x9F00, lsl #16
+	mrs	x9, TCR_EL1
+	str	x9, [x10]
+	mrs	x9, SCTLR_EL1
+	str	x9, [x10, #8]
+	mrs	x9, TTBR0_EL1
+	str	x9, [x10, #16]
+	mrs	x9, TTBR1_EL1
+	str	x9, [x10, #24]
+	mrs	x9, ID_AA64MMFR0_EL1
+	str	x9, [x10, #32]
+	mrs	x9, MAIR_EL1
+	str	x9, [x10, #40]
+	mrs	x9, VBAR_EL1
+	str	x9, [x10, #48]
+	mrs	x9, CurrentEL
+	str	x9, [x10, #56]
 
 	set_sctlr_el1	x0
+	MARK 0x5A, 0				// BISECT: MMU on, post-sctlr fetch ok
 
 	ret
 SYM_FUNC_END(__enable_mmu)
@@ -519,9 +573,11 @@ SYM_FUNC_START_LOCAL(__no_granule_support)
 SYM_FUNC_END(__no_granule_support)
 
 SYM_FUNC_START_LOCAL(__primary_switch)
+	MARK 0x55, 0				// BISECT: __primary_switch entry
 	adrp	x1, reserved_pg_dir
 	adrp	x2, init_idmap_pg_dir
 	bl	__enable_mmu
+	MARK 0x56, 0				// BISECT: MMU on (idmap active)
 
 	adrp	x1, early_init_stack
 	mov	sp, x1
@@ -529,6 +585,7 @@ SYM_FUNC_START_LOCAL(__primary_switch)
 	mov	x0, x20				// pass the full boot status
 	mov	x1, x21				// pass the FDT
 	bl	__pi_early_map_kernel		// Map and relocate the kernel
+	MARK 0x66, 1				// BISECT: kernel mapped (post-KASLR)
 
 	ldr	x8, =__primary_switched
 	adrp	x0, KERNEL_START		// __pa(KERNEL_START)
