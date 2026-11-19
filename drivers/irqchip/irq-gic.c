@@ -347,8 +347,10 @@ static void __exception_irq_entry gic_handle_irq(struct pt_regs *regs)
 		 * on a level-pending INTID, irqnr holds it and irq_cnt explodes */
 		bootmark_irqnr = irqnr;
 		bootmark_irq_cnt++;
+		bootmark_irq_log[bootmark_irq_cnt & 15] = irqnr;
 		bootmark_clean(&bootmark_irqnr);
 		bootmark_clean(&bootmark_irq_cnt);
+		bootmark_clean(&bootmark_irq_log[bootmark_irq_cnt & 15]);
 
 		if (unlikely(irqnr >= 1020))
 			break;

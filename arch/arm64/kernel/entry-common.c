@@ -608,7 +608,11 @@ static void noinstr el1_interrupt(struct pt_regs *regs,
 asmlinkage void noinstr el1h_64_irq_handler(struct pt_regs *regs)
 {
 	bisect_record_el1_exc(BOOTMARK_EXC_IRQ);
+	bootmark_irq_stage = 1;
+	bootmark_clean(&bootmark_irq_stage);
 	el1_interrupt(regs, handle_arch_irq);
+	bootmark_irq_stage = 2;
+	bootmark_clean(&bootmark_irq_stage);
 	bootmark_irq_done++;
 	bootmark_clean(&bootmark_irq_done);
 }

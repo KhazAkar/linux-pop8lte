@@ -729,6 +729,7 @@ static noinline void __ref __noreturn rest_init(void)
 	rcu_read_lock();
 	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
 	rcu_read_unlock();
+	boot_mark(0xE8);	/* BISECT: past kthreadd_task lookup */
 
 	/*
 	 * Enable might_sleep() and smp_processor_id() checks.

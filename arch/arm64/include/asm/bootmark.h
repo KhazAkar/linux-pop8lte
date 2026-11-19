@@ -41,6 +41,8 @@ extern volatile u32 bootmark_ring_head;
 extern volatile u32 bootmark_irqnr;	/* last INTID read from GICC_IAR in gic_handle_irq */
 extern volatile u32 bootmark_irq_cnt;	/* GICC_IAR reads in gic_handle_irq (storm = huge) */
 extern volatile u32 bootmark_irq_done;	/* el1h_64_irq_handler completions */
+extern volatile u32 bootmark_irq_stage;	/* 1 = IRQ handler entered, 2 = returned */
+extern volatile u32 bootmark_irq_log[16];	/* ring of IAR irqnrs */
 extern volatile u32 bootmark_timer_cnt;	/* arch-timer IRQ handler invocations (0 = tick dead) */
 extern volatile u32 bootmark_timer_irq;	/* hwirq of the arch-timer event PPI/SPI in use */
 
