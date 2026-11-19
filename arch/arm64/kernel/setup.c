@@ -36,6 +36,11 @@
 #include <asm/acpi.h>
 #include <asm/bootmark.h>
 #include <asm/fixmap.h>
+
+/* BISECT 2026-11-19: .data landing zone for the C-side boot marks
+ * (see asm/bootmark.h); read back post-fire via PA = VA - PAGE_OFFSET. */
+volatile u32 bootmark_last;
+volatile u64 bootmark_exc[5];
 #include <asm/cpu.h>
 #include <asm/cputype.h>
 #include <asm/daifflags.h>
@@ -288,6 +293,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	early_ioremap_init();
 
 	setup_machine_fdt(__fdt_pointer);
+	boot_mark(0x90);	/* BISECT: past setup_machine_fdt (OF reserved mem done) */
 
 	/*
 	 * Initialise the static keys early as they may be enabled by the
@@ -295,6 +301,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 */
 	jump_label_init();
 	parse_early_param();
+	boot_mark(0x91);	/* BISECT: past jump_label_init + parse_early_param */
 
 	dynamic_scs_init();
 
@@ -316,9 +323,11 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * point to zero page to avoid speculatively fetching new entries.
 	 */
 	cpu_uninstall_idmap();
+	boot_mark(0x92);	/* BISECT: past cpu_uninstall_idmap */
 
 	xen_early_init();
 	efi_init();
+	boot_mark(0x93);	/* BISECT: past xen/efi init */
 
 	if (!efi_enabled(EFI_BOOT)) {
 		if ((u64)_text % MIN_KIMG_ALIGN)
@@ -328,8 +337,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	}
 
 	arm64_memblock_init();
+	boot_mark(0x94);	/* BISECT: past arm64_memblock_init */
 
 	paging_init();
+	boot_mark(0x95);	/* BISECT: past paging_init */
 
 	acpi_table_upgrade();
 
@@ -340,22 +351,26 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 		unflatten_device_tree();
 
 	bootmem_init();
+	boot_mark(0x96);	/* BISECT: past bootmem_init */
 
 	kasan_init();
 
 	request_standard_resources();
+	boot_mark(0x97);	/* BISECT: past request_standard_resources */
 
 	early_ioremap_reset();
+	boot_mark(0x98);	/* BISECT: past early_ioremap_reset */
 
 	if (acpi_disabled)
 		psci_dt_init();
 	else
 		psci_acpi_init();
+	boot_mark(0x99);	/* BISECT: past psci init (PSCI_VERSION SMC if dt) */
 
 	init_bootcpu_ops();
 	smp_init_cpus();
 	smp_build_mpidr_hash();
-	boot_mark(0x80);	/* BISECT: setup_arch done (after psci_dt_init) */
+	boot_mark(0x80);	/* BISECT: setup_arch done */
 
 #ifdef CONFIG_ARM64_SW_TTBR0_PAN
 	/*

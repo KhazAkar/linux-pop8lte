@@ -490,10 +490,9 @@ static void noinstr el1_fpac(struct pt_regs *regs, unsigned long esr)
  * in dirty L2 lines, so we capture it at the vector instead. */
 static void noinstr bisect_record_el1_exc(void)
 {
-	volatile u64 *m = (volatile u64 *)BOOTMARK_EXC_VA;
-	/* .data flag first: even if the marker-page access faults (e.g. the
-	 * page fell out of the linear map), the recursive entry returns
-	 * immediately instead of looping on the vector. */
+	volatile u64 *m = bootmark_exc;
+	/* .data flag first: even if a store faults, the recursive entry
+	 * returns immediately instead of looping on the vector. */
 	static u64 bisect_exc_seen;
 
 	if (bisect_exc_seen)
