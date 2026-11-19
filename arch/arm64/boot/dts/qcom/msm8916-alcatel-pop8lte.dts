@@ -43,12 +43,15 @@
 		};
 
 		/* pop8lte resident A64-EL3 runtime: staged by lk2nd, entered via
-		 * VA0-remap warm reset. no-map keeps the kernel from reusing
-		 * the live vectors/handlers; DRAM content survives warm resets
-		 * so postmortem markers are readable after a reboot. */
+		 * VA0-remap warm reset. Reserved so the kernel never allocates
+		 * the live vectors/handlers, but MAPPED (no no-map) so post-MMU
+		 * C code can reach the postmortem marker page at linear VA
+		 * 0xffff80009f00f000 - fire42 faulted in bisect_record_el1_exc
+		 * because no-map removed the page from the linear map.
+		 * DRAM content survives warm resets, so markers are readable
+		 * after a reboot. */
 		a64rt@9F000000 {
 			reg = <0x0 0x9F000000 0x0 0x10000>;
-			no-map;
 		};
 	};
 

@@ -491,7 +491,14 @@ static void noinstr el1_fpac(struct pt_regs *regs, unsigned long esr)
 static void noinstr bisect_record_el1_exc(void)
 {
 	volatile u64 *m = (volatile u64 *)BOOTMARK_EXC_VA;
+	/* .data flag first: even if the marker-page access faults (e.g. the
+	 * page fell out of the linear map), the recursive entry returns
+	 * immediately instead of looping on the vector. */
+	static u64 bisect_exc_seen;
 
+	if (bisect_exc_seen)
+		return;
+	bisect_exc_seen = 1;
 	if (m[0] != 0)
 		return;
 	m[0] = BOOTMARK_EXC_FLAG;
