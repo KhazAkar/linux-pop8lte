@@ -73,24 +73,25 @@ void bootmark_bb(u32 id)
 	bytes[2] = hex[id & 0xf];
 	for (i = 0; i < 3; i++) {
 		u32 v = bytes[i];
+		u32 guard;
 
 		t = read_sysreg(cntpct_el0);
 		*bootmark_out_clr = 0x10;	/* start bit: low */
-		while (read_sysreg(cntpct_el0) - t < 167)
-			cpu_relax();
+		for (guard = 0; read_sysreg(cntpct_el0) - t < 167; guard++)
+			if (guard > 1000000) break;	/* fire64: never hang the mark */
 		for (b = 0; b < 8; b++) {
 			t = read_sysreg(cntpct_el0);
 			if (v & (1u << b))
 				*bootmark_out_set = 0x10;
 			else
 				*bootmark_out_clr = 0x10;
-			while (read_sysreg(cntpct_el0) - t < 167)
-				cpu_relax();
+			for (guard = 0; read_sysreg(cntpct_el0) - t < 167; guard++)
+				if (guard > 1000000) break;
 		}
 		t = read_sysreg(cntpct_el0);
 		*bootmark_out_set = 0x10;	/* stop bit: high */
-		while (read_sysreg(cntpct_el0) - t < 167)
-			cpu_relax();
+		for (guard = 0; read_sysreg(cntpct_el0) - t < 167; guard++)
+			if (guard > 1000000) break;
 	}
 }
 #include <asm/cpu.h>

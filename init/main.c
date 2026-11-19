@@ -740,8 +740,12 @@ static noinline void __ref __noreturn rest_init(void)
 	 */
 	system_state = SYSTEM_SCHEDULING;
 	boot_mark(0xE9);	/* BISECT: system_state set, about to complete() */
+	bootmark_last = 0xE4;	/* BISECT store-only: past boot_mark(0xE9) */
+	bootmark_clean(&bootmark_last);
 
 	complete(&kthreadd_done);
+	bootmark_last = 0xE5;	/* BISECT store-only: past complete() */
+	bootmark_clean(&bootmark_last);
 	boot_mark(0xD9);	/* BISECT: kthreadd_done completed */
 
 	/*
