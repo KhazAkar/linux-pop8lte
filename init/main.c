@@ -108,6 +108,7 @@
 #include <asm/setup.h>
 #include <asm/sections.h>
 #include <asm/cacheflush.h>
+#include <asm/bootmark.h>
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/initcall.h>
@@ -710,6 +711,7 @@ static noinline void __ref __noreturn rest_init(void)
 	 * we schedule it before we create kthreadd, will OOPS.
 	 */
 	pid = user_mode_thread(kernel_init, NULL, CLONE_FS);
+	boot_mark(0xCD);	/* BISECT: kernel_init (pid 1) spawned */
 	/*
 	 * Pin init on the boot CPU. Task migration is not properly working
 	 * until sched_init_smp() has been run. It will set the allowed
@@ -962,6 +964,7 @@ void start_kernel(void)
 	sort_main_extable();
 	trap_init();
 	mm_core_init();
+	boot_mark(0xC0);	/* BISECT: past mm_core_init */
 	poking_init();
 	ftrace_init();
 
@@ -974,6 +977,7 @@ void start_kernel(void)
 	 * time - but meanwhile we still have a functioning scheduler.
 	 */
 	sched_init();
+	boot_mark(0xC1);	/* BISECT: past sched_init */
 
 	if (WARN(!irqs_disabled(),
 		 "Interrupts were enabled *very* early, fixing it\n"))
@@ -995,6 +999,7 @@ void start_kernel(void)
 	workqueue_init_early();
 
 	rcu_init();
+	boot_mark(0xC2);	/* BISECT: past rcu_init (early alloc/irq prep done) */
 
 	/* Trace events are available after this */
 	trace_init();
@@ -1006,6 +1011,7 @@ void start_kernel(void)
 	/* init some links before init_ISA_irqs() */
 	early_irq_init();
 	init_IRQ();
+	boot_mark(0xC3);	/* BISECT: past init_IRQ (Root IRQ handler set) */
 	tick_init();
 	rcu_init_nohz();
 	init_timers();
@@ -1014,6 +1020,7 @@ void start_kernel(void)
 	softirq_init();
 	timekeeping_init();
 	time_init();
+	boot_mark(0xC4);	/* BISECT: past time_init (tick/timers/timekeeping) */
 
 	/* This must be after timekeeping is initialized */
 	random_init();
@@ -1021,6 +1028,7 @@ void start_kernel(void)
 	/* These make use of the fully initialized rng */
 	kfence_init();
 	boot_init_stack_canary();
+	boot_mark(0xC5);	/* BISECT: past canary/kfence/random */
 
 	perf_event_init();
 	profile_init();
@@ -1029,8 +1037,10 @@ void start_kernel(void)
 
 	early_boot_irqs_disabled = false;
 	local_irq_enable();
+	boot_mark(0xC6);	/* BISECT: IRQs enabled, past call_function_init */
 
 	kmem_cache_init_late();
+	boot_mark(0xC7);	/* BISECT: past kmem_cache_init_late */
 
 	/*
 	 * HACK ALERT! This is early. We're enabling the console before
@@ -1038,6 +1048,7 @@ void start_kernel(void)
 	 * this. But we do want output early, in case something goes wrong.
 	 */
 	console_init();
+	boot_mark(0xC8);	/* BISECT: past console_init */
 	if (panic_later)
 		panic("Too many boot %s vars at `%s'", panic_later,
 		      panic_param);
@@ -1050,6 +1061,7 @@ void start_kernel(void)
 	 * too:
 	 */
 	locking_selftest();
+	boot_mark(0xC9);	/* BISECT: past lockdep + locking_selftest */
 
 #ifdef CONFIG_BLK_DEV_INITRD
 	if (initrd_start && !initrd_below_start_ok &&
@@ -1067,6 +1079,7 @@ void start_kernel(void)
 		late_time_init();
 	sched_clock_init();
 	calibrate_delay();
+	boot_mark(0xCA);	/* BISECT: past calibrate_delay */
 
 	arch_cpu_finalize_init();
 
@@ -1096,12 +1109,14 @@ void start_kernel(void)
 	cgroup_init();
 	taskstats_init_early();
 	delayacct_init();
+	boot_mark(0xCB);	/* BISECT: past the big cache-init block */
 
 	acpi_subsystem_init();
 	arch_post_acpi_subsys_init();
 	kcsan_init();
 
 	/* Do the rest non-__init'ed, we're now alive */
+	boot_mark(0xCC);	/* BISECT: entering rest_init (all start_kernel init done) */
 	rest_init();
 
 	/*
@@ -1359,11 +1374,14 @@ static void __init do_initcalls(void)
  */
 static void __init do_basic_setup(void)
 {
+	boot_mark(0xD0);	/* BISECT: do_basic_setup entry */
 	cpuset_init_smp();
 	driver_init();
+	boot_mark(0xD1);	/* BISECT: past driver_init */
 	init_irq_proc();
 	do_ctors();
 	do_initcalls();
+	boot_mark(0xD2);	/* BISECT: do_basic_setup done (all initcalls ran) */
 }
 
 static void __init do_pre_smp_initcalls(void)
@@ -1465,8 +1483,10 @@ static int __ref kernel_init(void *unused)
 	 * Wait until kthreadd is all set-up.
 	 */
 	wait_for_completion(&kthreadd_done);
+	boot_mark(0xE0);	/* BISECT: kthreadd running */
 
 	kernel_init_freeable();
+	boot_mark(0xE1);	/* BISECT: past kernel_init_freeable (SYSTEM_RUNNING) */
 	/* need to finish all async __init code before freeing the memory */
 	async_synchronize_full();
 
@@ -1491,6 +1511,7 @@ static int __ref kernel_init(void *unused)
 
 	do_sysctl_args();
 
+	boot_mark(0xE2);	/* BISECT: about to run init from initramfs */
 	if (ramdisk_execute_command) {
 		ret = run_init_process(ramdisk_execute_command);
 		if (!ret)
@@ -1549,6 +1570,8 @@ void __init console_on_rootfs(void)
 
 static noinline void __init kernel_init_freeable(void)
 {
+	boot_mark(0xD3);	/* BISECT: kernel_init_freeable entry */
+
 	/* Now the scheduler is fully set up and can do blocking allocations */
 	gfp_allowed_mask = __GFP_BITS_MASK;
 
@@ -1570,6 +1593,7 @@ static noinline void __init kernel_init_freeable(void)
 	lockup_detector_init();
 
 	smp_init();
+	boot_mark(0xD4);	/* BISECT: past smp_init */
 	sched_init_smp();
 
 	workqueue_init_topology();
@@ -1578,10 +1602,12 @@ static noinline void __init kernel_init_freeable(void)
 	page_alloc_init_late();
 
 	do_basic_setup();
+	boot_mark(0xD5);	/* BISECT: past do_basic_setup */
 
 	kunit_run_all_tests();
 
 	wait_for_initramfs();
+	boot_mark(0xD6);	/* BISECT: past wait_for_initramfs */
 	console_on_rootfs();
 
 	/*
@@ -1592,6 +1618,7 @@ static noinline void __init kernel_init_freeable(void)
 		ramdisk_execute_command = NULL;
 		prepare_namespace();
 	}
+	boot_mark(0xD7);	/* BISECT: past prepare_namespace */
 
 	/*
 	 * Ok, we have completed the initial bootup, and
