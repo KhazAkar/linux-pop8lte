@@ -391,23 +391,10 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 
 	paging_init();
 	boot_mark(0x95);	/* BISECT: past paging_init */
-
-	/* BISECT: wire channel - ioremap the TLMM pages so boot_mark can
-	 * bit-bang marks on gpio4 post-MMU (survives the WDT bite via the
-	 * host-side sigrok capture). */
-	{
-		void __iomem *tlmm = ioremap(0x01000000, 0x210000);
-
-		if (tlmm) {
-			bootmark_tlmm_cfg   = (volatile u32 *)((char *)tlmm + 0x4000);
-			bootmark_tlmm_inout = (volatile u32 *)((char *)tlmm + 0x4004);
-			bootmark_out_set    = (volatile u32 *)((char *)tlmm + 0x200040);
-			bootmark_out_clr    = (volatile u32 *)((char *)tlmm + 0x200020);
-			*bootmark_tlmm_cfg = 0x2C0;	/* gpio4: func0, 8mA, out */
-			*bootmark_tlmm_inout = 1;	/* output enable */
-			*bootmark_out_set = 0x10;	/* idle high */
-		}
-	}
+	/* fire58: the TLMM wire-channel ioremap moved to start_kernel after
+	 * kmem_cache_init_late (0xC7) - ioremap() at this point hits
+	 * WARN_ON_ONCE(!slab_is_available()) in generic_ioremap_prot and
+	 * returns NULL, so no gpio4 bit-bang marks ever reached the wire. */
 
 	acpi_table_upgrade();
 

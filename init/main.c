@@ -1048,6 +1048,25 @@ void start_kernel(void)
 	kmem_cache_init_late();
 	boot_mark(0xC7);	/* BISECT: past kmem_cache_init_late */
 
+	/* BISECT (fire58): wire channel - ioremap the TLMM pages so boot_mark
+	 * can bit-bang marks on gpio4 post-MMU (survives the WDT bite via the
+	 * host-side sigrok capture). Done here, not in setup_arch: slab is
+	 * only available after kmem_cache_init, so ioremap at 0x95 returned
+	 * NULL via WARN_ON_ONCE and the wire channel stayed silent. */
+	{
+		void __iomem *tlmm = ioremap(0x01000000, 0x210000);
+
+		if (tlmm) {
+			bootmark_tlmm_cfg   = (volatile u32 *)((char *)tlmm + 0x4000);
+			bootmark_tlmm_inout = (volatile u32 *)((char *)tlmm + 0x4004);
+			bootmark_out_set    = (volatile u32 *)((char *)tlmm + 0x200040);
+			bootmark_out_clr    = (volatile u32 *)((char *)tlmm + 0x200020);
+			*bootmark_tlmm_cfg = 0x2C0;	/* gpio4: func0, 8mA, out */
+			*bootmark_tlmm_inout = 1;	/* output enable */
+			*bootmark_out_set = 0x10;	/* idle high */
+		}
+	}
+
 	/*
 	 * HACK ALERT! This is early. We're enabling the console before
 	 * we've done PCI setups etc, and console_init() must be aware of
