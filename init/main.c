@@ -747,7 +747,9 @@ static noinline void __ref __noreturn rest_init(void)
 	 * spins forever - 0xE7 never lands although no waiter can exist yet
 	 * (pid1 has not been scheduled). Bypass the lock: wait side only
 	 * checks !x->done (kernel/sched/completion.c:84), so done=1 is a
-	 * valid complete() here. */
+	 * valid complete() here. Stash the raw lock word for postmortem. */
+	bootmark_irq_log[15] = *(volatile u32 *)&kthreadd_done.wait.lock;
+	bootmark_clean(&bootmark_irq_log[15]);
 	kthreadd_done.done = 1;
 	bootmark_last = 0xE5;	/* BISECT store-only: past complete() */
 	bootmark_clean(&bootmark_last);
@@ -1519,8 +1521,10 @@ static int __ref kernel_init(void *unused)
 	/*
 	 * Wait until kthreadd is all set-up.
 	 */
-	wait_for_completion(&kthreadd_done);
-	boot_mark(0xE0);	/* BISECT: kthreadd running */
+	/* fire67: hang at 0xDF - wait_for_completion spins on the same
+	 * kthreadd_done.wait.lock that spun in rest_init's complete().
+	 * done is already 1 (set lock-free in rest_init), so skip the lock. */
+	boot_mark(0xE0);	/* BISECT: kthreadd running (wait skipped, done=1) */
 
 	kernel_init_freeable();
 	boot_mark(0xE1);	/* BISECT: past kernel_init_freeable (SYSTEM_RUNNING) */
