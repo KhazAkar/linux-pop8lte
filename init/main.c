@@ -1031,8 +1031,11 @@ void start_kernel(void)
 	boot_mark(0xC5);	/* BISECT: past canary/kfence/random */
 
 	perf_event_init();
+	boot_mark(0xB0);	/* BISECT: past perf_event_init */
 	profile_init();
+	boot_mark(0xB1);	/* BISECT: past profile_init */
 	call_function_init();
+	boot_mark(0xB2);	/* BISECT: past call_function_init */
 	WARN(!irqs_disabled(), "Interrupts were enabled early\n");
 
 	early_boot_irqs_disabled = false;

@@ -488,7 +488,7 @@ static void noinstr el1_fpac(struct pt_regs *regs, unsigned long esr)
  * WDT warm reset. fire41: kernel reached mm_core_init/free_area_init and
  * stopped with a truncated printk record; the fault report itself was lost
  * in dirty L2 lines, so we capture it at the vector instead. */
-static void noinstr bisect_record_el1_exc(void)
+static void noinstr bisect_record_el1_exc(u64 flag)
 {
 	volatile u64 *m = bootmark_exc;
 	/* .data flag first: even if a store faults, the recursive entry
@@ -500,7 +500,7 @@ static void noinstr bisect_record_el1_exc(void)
 	bisect_exc_seen = 1;
 	if (m[0] != 0)
 		return;
-	m[0] = BOOTMARK_EXC_FLAG;
+	m[0] = flag;
 	m[1] = read_sysreg(esr_el1);
 	m[2] = read_sysreg(elr_el1);
 	m[3] = read_sysreg(far_el1);
@@ -516,7 +516,7 @@ asmlinkage void noinstr el1h_64_sync_handler(struct pt_regs *regs)
 {
 	unsigned long esr = read_sysreg(esr_el1);
 
-	bisect_record_el1_exc();
+	bisect_record_el1_exc(BOOTMARK_EXC_FLAG);
 	switch (ESR_ELx_EC(esr)) {
 	case ESR_ELx_EC_DABT_CUR:
 	case ESR_ELx_EC_IABT_CUR:
@@ -584,6 +584,7 @@ static void noinstr el1_interrupt(struct pt_regs *regs,
 
 asmlinkage void noinstr el1h_64_irq_handler(struct pt_regs *regs)
 {
+	bisect_record_el1_exc(BOOTMARK_EXC_IRQ);
 	el1_interrupt(regs, handle_arch_irq);
 }
 
@@ -596,7 +597,7 @@ asmlinkage void noinstr el1h_64_error_handler(struct pt_regs *regs)
 {
 	unsigned long esr = read_sysreg(esr_el1);
 
-	bisect_record_el1_exc();
+	bisect_record_el1_exc(BOOTMARK_EXC_SERR);
 	local_daif_restore(DAIF_ERRCTX);
 	arm64_enter_nmi(regs);
 	do_serror(regs, esr);

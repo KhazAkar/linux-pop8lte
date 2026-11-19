@@ -59,6 +59,7 @@
 #include "internal.h"
 
 #include <asm/irq_regs.h>
+#include <asm/bootmark.h>
 
 typedef int (*remote_function_f)(void *);
 
@@ -14086,17 +14087,22 @@ void __init perf_event_init(void)
 
 	perf_event_init_all_cpus();
 	init_srcu_struct(&pmus_srcu);
+	boot_mark(0xB3);	/* BISECT: past perf_event_init_all_cpus + srcu */
 	perf_pmu_register(&perf_swevent, "software", PERF_TYPE_SOFTWARE);
 	perf_pmu_register(&perf_cpu_clock, "cpu_clock", -1);
 	perf_pmu_register(&perf_task_clock, "task_clock", -1);
+	boot_mark(0xB4);	/* BISECT: past 3x perf_pmu_register */
 	perf_tp_register();
 	perf_event_init_cpu(smp_processor_id());
 	register_reboot_notifier(&perf_reboot_notifier);
+	boot_mark(0xB5);	/* BISECT: past perf_event_init_cpu + reboot notifier */
 
 	ret = init_hw_breakpoint();
 	WARN(ret, "hw_breakpoint initialization failed with: %d", ret);
+	boot_mark(0xB6);	/* BISECT: past init_hw_breakpoint */
 
 	perf_event_cache = KMEM_CACHE(perf_event, SLAB_PANIC);
+	boot_mark(0xB7);	/* BISECT: perf_event_init done */
 
 	/*
 	 * Build time assertion that we keep the data_head at the intended

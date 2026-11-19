@@ -18,7 +18,9 @@
 
 #include <linux/types.h>
 
-#define BOOTMARK_EXC_FLAG	0xE1
+#define BOOTMARK_EXC_FLAG	0xE1	/* first EL1 sync exception */
+#define BOOTMARK_EXC_IRQ	0xE2	/* first EL1 IRQ entry */
+#define BOOTMARK_EXC_SERR	0xE3	/* first EL1 SError */
 
 extern volatile u32 bootmark_last;	/* latest C-side progress mark id */
 extern volatile u64 bootmark_exc[5];	/* flag, esr_el1, elr_el1, far_el1, spsr_el1 */
