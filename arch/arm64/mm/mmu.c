@@ -790,6 +790,22 @@ static void __init create_idmap(void)
 		       IDMAP_ROOT_LEVEL, (pte_t *)idmap_pg_dir, false,
 		       __phys_to_virt(ptep) - ptep);
 
+	/* fire83: the runtime idmap (idmap_pg_dir, used by secondary_startup
+	 * and cpu_resume) must cover the whole el3rt region, not just the
+	 * marker page: sec_entry hands the secondary SP_EL1 = 0x9F009xxx and
+	 * VBAR_EL1 = 0x9F008000, so the first post-MMU stack touch (MARK)
+	 * took a data abort and the vector fetch faulted again - a silent
+	 * park invisible to every postmortem channel (KERNEL_MARK=0x59, all
+	 * fault records empty, cpu_up timeout). init_idmap_pg_dir already
+	 * maps this; use the same NC RWX prot. 2 MiB block so no extra PTE
+	 * table page is needed from idmap_ptes (PUD[2]'s PMD table exists
+	 * from the image mapping). */
+	__pi_map_range(&ptep, 0x9F000000UL, 0x9F200000UL, 0x9F000000UL,
+		       __pgprot((pgprot_val(PAGE_KERNEL_EXEC) & ~PTE_ATTRINDX(7)) |
+				PTE_ATTRINDX(MT_NORMAL_NC)),
+		       IDMAP_ROOT_LEVEL, (pte_t *)idmap_pg_dir, false,
+		       __phys_to_virt(ptep) - ptep);
+
 	if (IS_ENABLED(CONFIG_UNMAP_KERNEL_AT_EL0) && !arm64_use_ng_mappings) {
 		extern u32 __idmap_kpti_flag;
 		u64 pa = __pa_symbol(&__idmap_kpti_flag);
