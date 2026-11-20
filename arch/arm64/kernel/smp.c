@@ -156,6 +156,11 @@ int __cpu_up(unsigned int cpu, struct task_struct *idle)
 	default:
 		pr_err("CPU%u: failed in unknown state : 0x%lx\n",
 		       cpu, status);
+		/* fire85: stage slots are civac-pushed by the secondary, so
+		 * cpu0 sees them even if the cpu later parked incoherently */
+		pr_err("CPU%u: sec_stages [%x %x %x %x]\n",
+		       cpu, secondary_stages[0], secondary_stages[1],
+		       secondary_stages[2], secondary_stages[3]);
 		cpus_stuck_in_kernel++;
 		break;
 	case CPU_KILL_ME:
@@ -201,16 +206,26 @@ static void init_gic_priority_masking(void)
  * This is the secondary CPU boot entry.  We're using this CPUs
  * idle thread stack, but a set of temporary page tables.
  */
+
+/* fire85: per-cpu stage slot; each cpu writes its own word so a
+ * postmortem read shows the last stage every cpu reached - fire84
+ * proved reach (status=0) but not progress (mask/done=0). */
+#define SEC_STAGE(n)	do {						\
+	secondary_stages[cpu] = (n);					\
+	bootmark_clean(&secondary_stages[cpu]);				\
+} while (0)
+
 asmlinkage notrace void secondary_start_kernel(void)
 {
-	/* fire82: kernel-C entry marker (0xa3) */
-	secondary_mark = 0xa3;
-	bootmark_clean(&secondary_mark);
-
+	unsigned int cpu = smp_processor_id();
 	u64 mpidr = read_cpuid_mpidr() & MPIDR_HWID_BITMASK;
 	struct mm_struct *mm = &init_mm;
 	const struct cpu_operations *ops;
-	unsigned int cpu = smp_processor_id();
+
+	/* fire82: kernel-C entry marker (0xa3) */
+	secondary_mark = 0xa3;
+	bootmark_clean(&secondary_mark);
+	SEC_STAGE(3);
 
 	/*
 	 * All kernel threads share the same mm context; grab a
@@ -224,11 +239,13 @@ asmlinkage notrace void secondary_start_kernel(void)
 	 * point to zero page to avoid speculatively fetching new entries.
 	 */
 	cpu_uninstall_idmap();
+	SEC_STAGE(4);
 
 	if (system_uses_irq_prio_masking())
 		init_gic_priority_masking();
 
 	rcutree_report_cpu_starting(cpu);
+	SEC_STAGE(5);
 	trace_hardirqs_off();
 
 	/*
@@ -241,21 +258,25 @@ asmlinkage notrace void secondary_start_kernel(void)
 	ops = get_cpu_ops(cpu);
 	if (ops->cpu_postboot)
 		ops->cpu_postboot();
+	SEC_STAGE(6);
 
 	/*
 	 * Log the CPU info before it is marked online and might get read.
 	 */
 	cpuinfo_store_cpu();
 	store_cpu_topology(cpu);
+	SEC_STAGE(7);
 
 	/*
 	 * Enable GIC and timers.
 	 */
 	notify_cpu_starting(cpu);
+	SEC_STAGE(8);
 
 	ipi_setup(cpu);
 
 	numa_add_cpu(cpu);
+	SEC_STAGE(9);
 
 	/*
 	 * OK, now it's safe to let the boot CPU continue.  Wait for
@@ -266,8 +287,15 @@ asmlinkage notrace void secondary_start_kernel(void)
 					 cpu, (unsigned long)mpidr,
 					 read_cpuid_id());
 	update_cpu_boot_status(CPU_BOOT_SUCCESS);
+	SEC_STAGE(10);
 	set_cpu_online(cpu, true);
+	/* fire85: push the online bit to PoC - fire84 read mask=1 while
+	 * status=0; a parked cpu can die with the line still dirty in L1. */
+	bootmark_clean(&__cpu_online_mask);
+	SEC_STAGE(11);
 	complete(&cpu_running);
+	bootmark_clean(&cpu_running);
+	SEC_STAGE(12);
 
 	/*
 	 * Secondary CPUs enter the kernel with all DAIF exceptions masked.
@@ -277,6 +305,7 @@ asmlinkage notrace void secondary_start_kernel(void)
 	 * unmask IRQ and FIQ at the same time.
 	 */
 	local_daif_restore(DAIF_PROCCTX);
+	SEC_STAGE(13);
 
 	/*
 	 * OK, it's off to the idle thread for us

@@ -41,6 +41,7 @@
  * (see asm/bootmark.h); read back post-fire via PA = VA - PAGE_OFFSET. */
 volatile u32 bootmark_last;
 volatile u32 secondary_mark;	/* fire82: secondary-CPU stage marker (head.S/smp.c) */
+volatile u32 secondary_stages[4];	/* fire85: per-cpu secondary_start_kernel stage slots (smp.c SEC_STAGE) */
 volatile u64 bootmark_exc[5];
 volatile u64 bootmark_ring[BOOTMARK_RING_MAX * BOOTMARK_RING_STRIDE];
 volatile u32 bootmark_ring_head;

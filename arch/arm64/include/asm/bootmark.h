@@ -46,6 +46,7 @@ extern volatile u32 bootmark_irq_log[16];	/* ring of IAR irqnrs */
 extern volatile u32 bootmark_timer_cnt;	/* arch-timer IRQ handler invocations (0 = tick dead) */
 extern volatile u32 bootmark_timer_irq;	/* hwirq of the arch-timer event PPI/SPI in use */
 extern volatile u32 secondary_mark;	/* fire82: secondary-CPU progress: 0xa1 = secondary_startup entry, 0xa2 = post-MMU __secondary_switched, 0xa3 = secondary_start_kernel */
+extern volatile u32 secondary_stages[4];	/* fire85: per-cpu secondary_start_kernel stage slots (smp.c SEC_STAGE) */
 
 /* Durable wire channel: boot_mark also bit-bangs "Mxx" on gpio4 (the
  * DSLogic ch2 line) via TLMM, timed off CNTPCT_EL0. The sigrok capture is
