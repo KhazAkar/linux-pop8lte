@@ -22,9 +22,12 @@
 
 	chosen {
 		stdout-path = "serial0";
-		/* fire70: unpin maxcpus=1 (test SMP bring-up of cpu1-3 via PSCI);
-		 * nokaslr dropped too - no-op until CONFIG_RANDOMIZE_BASE=y */
-		bootargs = "console=tty0 console=ttyMSM0,115200 earlycon lk2nd.pass-simplefb lk2nd.pass-ramoops panic=1";
+		/* fire80: maxcpus=1 re-pinned deliberately (dtb, not CONFIG_CMDLINE_
+		 * FORCE - that was the fire70/71 mystery). SMP via el3rt PSCI CPU_ON
+		 * reaches the kernel secondary_entry cleanly (fire74-79, sec_entry
+		 * markers) but cpu1 cpuhp never completes - needs a per-core trace.
+		 * nokaslr stays OUT: CONFIG_RANDOMIZE_BASE=y, KASLR live (fire73+). */
+		bootargs = "console=tty0 console=ttyMSM0,115200 earlycon lk2nd.pass-simplefb lk2nd.pass-ramoops panic=1 maxcpus=1";
 	};
 
 	memory@80000000 {
@@ -51,7 +54,9 @@
 		 * unreachable from post-MMU C). DRAM content survives warm
 		 * resets so postmortem markers are readable after a reboot. */
 		a64rt@9F000000 {
-			reg = <0x0 0x9F000000 0x0 0x10000>;
+			/* 128 KiB: el3rt blob+vectors at +0, A32 CPU_ON
+			 * trampoline at +0x10000 (fire74) */
+			reg = <0x0 0x9F000000 0x0 0x20000>;
 			no-map;
 		};
 	};
