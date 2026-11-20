@@ -1635,6 +1635,8 @@ static noinline void __init kernel_init_freeable(void)
 	lockup_detector_init();
 	boot_mark(0xDC);	/* BISECT: past early initcalls + lockup detector */
 
+	/* fire82: prove what maxcpus parsed to before SMP bringup */
+	pr_info("BISECT: setup_max_cpus=%u nr_cpu_ids=%u\n", setup_max_cpus, nr_cpu_ids);
 	smp_init();
 	boot_mark(0xD4);	/* BISECT: past smp_init */
 	sched_init_smp();

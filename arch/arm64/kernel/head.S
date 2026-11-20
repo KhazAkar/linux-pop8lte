@@ -404,6 +404,17 @@ SYM_FUNC_START_LOCAL(secondary_startup)
 	/*
 	 * Common entry point for secondary CPUs.
 	 */
+	/* fire82: secondary-entry marker (0xa1). MMU is off here, so we need
+	 * the PA: adr_l is PC-relative and resolves to the physical address
+	 * (the =literal holds the link VA - out-of-PA-range store -> abort,
+	 * fire82 EL1 fault record). civac+dsb so the mark survives the WDT
+	 * bite (fire53 lesson). */
+	adr_l	x8, secondary_mark
+	mov	w9, #0xa1
+	str	w9, [x8]
+	dc	civac, x8
+	dsb	sy
+
 	mov	x20, x0				// preserve boot mode
 
 #ifdef CONFIG_ARM64_VA_BITS_52
@@ -422,6 +433,15 @@ SYM_FUNC_END(secondary_startup)
 
 	.text
 SYM_FUNC_START_LOCAL(__secondary_switched)
+	/* fire82: post-MMU marker (0xa2) - MMU on here; adr_l is PC-relative
+	 * and resolves to the runtime VA (the =literal stays at the link VA,
+	 * which under KASLR is not the runtime VA). */
+	adr_l	x8, secondary_mark
+	mov	w9, #0xa2
+	str	w9, [x8]
+	dc	civac, x8
+	dsb	sy
+
 	mov	x0, x20
 	bl	set_cpu_boot_mode_flag
 

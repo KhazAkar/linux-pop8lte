@@ -38,6 +38,7 @@
 
 #include <asm/alternative.h>
 #include <asm/atomic.h>
+#include <asm/bootmark.h>	/* fire82: secondary_mark */
 #include <asm/cacheflush.h>
 #include <asm/cpu.h>
 #include <asm/cputype.h>
@@ -202,6 +203,10 @@ static void init_gic_priority_masking(void)
  */
 asmlinkage notrace void secondary_start_kernel(void)
 {
+	/* fire82: kernel-C entry marker (0xa3) */
+	secondary_mark = 0xa3;
+	bootmark_clean(&secondary_mark);
+
 	u64 mpidr = read_cpuid_mpidr() & MPIDR_HWID_BITMASK;
 	struct mm_struct *mm = &init_mm;
 	const struct cpu_operations *ops;

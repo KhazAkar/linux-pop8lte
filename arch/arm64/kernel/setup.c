@@ -40,6 +40,7 @@
 /* BISECT 2026-11-19: .data landing zone for the C-side boot marks
  * (see asm/bootmark.h); read back post-fire via PA = VA - PAGE_OFFSET. */
 volatile u32 bootmark_last;
+volatile u32 secondary_mark;	/* fire82: secondary-CPU stage marker (head.S/smp.c) */
 volatile u64 bootmark_exc[5];
 volatile u64 bootmark_ring[BOOTMARK_RING_MAX * BOOTMARK_RING_STRIDE];
 volatile u32 bootmark_ring_head;

@@ -22,12 +22,27 @@
 
 	chosen {
 		stdout-path = "serial0";
-		/* fire80: maxcpus=1 re-pinned deliberately (dtb, not CONFIG_CMDLINE_
-		 * FORCE - that was the fire70/71 mystery). SMP via el3rt PSCI CPU_ON
-		 * reaches the kernel secondary_entry cleanly (fire74-79, sec_entry
-		 * markers) but cpu1 cpuhp never completes - needs a per-core trace.
-		 * nokaslr stays OUT: CONFIG_RANDOMIZE_BASE=y, KASLR live (fire73+). */
-		bootargs = "console=tty0 console=ttyMSM0,115200 earlycon lk2nd.pass-simplefb lk2nd.pass-ramoops panic=1 maxcpus=1";
+		/* fire82: maxcpus=1 DROPPED deliberately - SMP via el3rt PSCI
+		 * CPU_ON is the real blocker to face (fire74-81: el3rt side proven,
+		 * kernel secondary never comes online). nokaslr stays OUT:
+		 * CONFIG_RANDOMIZE_BASE=y, KASLR live (fire73+). */
+		bootargs = "console=tty0 console=ttyMSM0,115200 earlycon lk2nd.pass-simplefb lk2nd.pass-ramoops panic=1";
+	};
+
+	/* fire82: KPSS watchdog node (msm8916.dtsi has none, so qcom-wdt never
+	 * probed and nobody petted the WDT el3rt arms pre-eret - the ~32 s bite
+	 * always won). With the node present the driver adopts the already
+	 * running WDT (kpss layout WDT_EN=+0x08 bit0, the reg el3rt arms),
+	 * re-arms it with the kernel timeout and sets WDOG_HW_RUNNING, so the
+	 * watchdog core pets it while the kernel is alive; on a hang the petter
+	 * stops and the bite resets - the postmortem channel is preserved.
+	 * WDT ticks off the 32 kHz sleep clock (rate must be <= max_tick_count
+	 * 0xFFFFF, so xo_board 19.2 MHz would fail probe). */
+	watchdog: watchdog@b017000 {
+		compatible = "qcom,kpss-wdt";
+		reg = <0x0b017000 0x40>;
+		clocks = <&sleep_clk>;
+		status = "okay";
 	};
 
 	memory@80000000 {
