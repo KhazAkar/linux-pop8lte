@@ -728,11 +728,11 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
 
-	/* pi122: same cell as pi121 but mdss clk_bulk skips the vsync
-	 * branch (msm_mdss_enable slices num_clocks-1). Splits the
-	 * convicted three-branch enable into {iface,bus} vs {vsync}. */
+	/* pi123: same cell, mdss clk_bulk enables iface only
+	 * (axi+vsync skipped). AHB dies -> register-interface enable
+	 * itself is lethal; survives -> AXI data path convicted. */
 	pm_runtime_get_sync(&pdev->dev);
-	DRM_DEV_ERROR(&pdev->dev, "pi122: ahb+axi ran (no vsync), bailing\n");
+	DRM_DEV_ERROR(&pdev->dev, "pi123: ahb only ran (no axi/vsync), bailing\n");
 	ret = -ENODEV;
 	goto fail;
 
