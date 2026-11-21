@@ -544,6 +544,13 @@ static int mdp5_kms_init(struct drm_device *dev)
 
 	pm_runtime_put_sync(&pdev->dev);
 
+	/* pi112: bail before modeset - the test cell is "all icc/clk/PM ops
+	 * exercised with the fetch path disarmed". Re-arming the fetch via
+	 * a real modeset is the follow-up variable. */
+	DRM_DEV_ERROR(&pdev->dev, "pi112: bail before modeset\n");
+	ret = -ENODEV;
+	goto fail;
+
 	ret = modeset_init(mdp5_kms);
 	if (ret) {
 		DRM_DEV_ERROR(&pdev->dev, "modeset_init failed: %d\n", ret);
@@ -813,7 +820,7 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
 static int mdp5_dev_probe(struct platform_device *pdev)
 {
 	struct mdp5_kms *mdp5_kms;
-	int ret, irq;
+	int ret, irq, i, j;
 
 	DBG("");
 
@@ -824,10 +831,6 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	if (!mdp5_kms)
 		return -ENOMEM;
 
-	ret = mdp5_setup_interconnect(pdev);
-	if (ret)
-		return ret;
-
 	mdp5_kms->pdev = pdev;
 
 	spin_lock_init(&mdp5_kms->resource_lock);
@@ -835,6 +838,31 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	mdp5_kms->mmio = msm_ioremap(pdev, "mdp_phys");
 	if (IS_ERR(mdp5_kms->mmio))
 		return PTR_ERR(mdp5_kms->mmio);
+
+	/* pi112: disarm the inherited lk2nd fetch path BEFORE the kernel's
+	 * first icc/clk ops (setup_interconnect votes, core_clk set_rate,
+	 * clk_bulk cycles). lk2nd's clocks keep the reg window writable.
+	 * pi104's INTF1 kill wrote v1.4 base 0x21200 - dead space on this
+	 * v1.6 part (INTF1 @ 0x6a800) - so "armed fetch" was never excluded.
+	 * Still dies -> clk/icc ops wedge the fabric by themselves.
+	 * Survives -> an armed fetch is a required half of the trigger.
+	 */
+	for (i = 0; i < 5; i++) {			/* ctl0..4 @ 0x1000+0x200 */
+		for (j = 0; j < 5; j++)
+			mdp5_write(mdp5_kms, 0x1000 + i*0x200 + j*4, 0);
+		mdp5_write(mdp5_kms, 0x1000 + i*0x200 + 0x24, 0);
+		for (j = 0; j < 6; j++)
+			mdp5_write(mdp5_kms, 0x1000 + i*0x200 + 0x40 + j*4, 0);
+		mdp5_write(mdp5_kms, 0x1000 + i*0x200 + 0x1c, 1); /* CTL_START */
+	}
+	mdp5_write(mdp5_kms, 0x6a800, 0);		/* INTF1 TIMING_ENGINE_EN */
+	mdp5_write(mdp5_kms, 0x6a800 + 0xa8, 0x3);	/* FRAME_LINE_COUNT_EN */
+	mdelay(20);
+	DRM_DEV_ERROR(&pdev->dev, "pi112: lk2nd pipeline disarmed pre-icc\n");
+
+	ret = mdp5_setup_interconnect(pdev);
+	if (ret)
+		return ret;
 
 	/* mandatory clocks: */
 	ret = get_clk(pdev, &mdp5_kms->axi_clk, "bus", true);
