@@ -2045,7 +2045,8 @@ int msm_dsi_host_init(struct msm_dsi *msm_dsi)
 		return -ENOMEM;
 	}
 
-	pinscope_start();
+	if (msm_inh_dump)
+		pinscope_start();
 	msm_host->pdev = pdev;
 	msm_dsi->host = &msm_host->base;
 
@@ -2502,7 +2503,7 @@ int msm_dsi_host_enable(struct mipi_dsi_host *host)
 	 * }
 	 */
 	msm_host->enabled = true;
-	if (msm_display_pipe_inherited()) {
+	if (msm_display_pipe_inherited() && msm_inh_dump) {
 		dsi_dump_inherited(msm_host, "en");
 		late_dump_host = msm_host;
 		schedule_delayed_work(&dsi_late_work, msecs_to_jiffies(15000));
@@ -2514,7 +2515,8 @@ int msm_dsi_host_disable(struct mipi_dsi_host *host)
 {
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
 
-	DRM_ERROR("inh: host_disable\n");
+	if (msm_inh_dump)
+		DRM_ERROR("inh: host_disable\n");
 	msm_host->enabled = false;
 	dsi_op_mode_config(msm_host,
 		!!(msm_host->mode_flags & MIPI_DSI_MODE_VIDEO), false);
@@ -2580,10 +2582,11 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
 		goto fail_disable_reg;
 	}
 
-	if (msm_display_pipe_inherited())
+	if (msm_display_pipe_inherited() && msm_inh_dump)
 		dsi_dump_inherited(msm_host, "lk");
 
-	DRM_ERROR("inh: pinctrl->default\n");
+	if (msm_inh_dump)
+		DRM_ERROR("inh: pinctrl->default\n");
 	ret = pinctrl_pm_select_default_state(&msm_host->pdev->dev);
 	if (ret) {
 		pr_err("%s: failed to set pinctrl default state, %d\n",
@@ -2624,7 +2627,8 @@ int msm_dsi_host_power_off(struct mipi_dsi_host *host)
 
 	dsi_ctrl_disable(msm_host);
 
-	DRM_ERROR("inh: pinctrl->sleep\n");
+	if (msm_inh_dump)
+		DRM_ERROR("inh: pinctrl->sleep\n");
 	pinctrl_pm_select_sleep_state(&msm_host->pdev->dev);
 
 	cfg_hnd->ops->link_clk_disable(msm_host);

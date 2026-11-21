@@ -297,6 +297,7 @@ struct drm_framebuffer * msm_alloc_stolen_fb(struct drm_device *dev,
  * fatal because parts of the surrounding fabric stay owned by the
  * secure world; drivers must inherit the existing state instead.
  */
+extern int msm_inh_dump;
 static inline bool msm_display_pipe_inherited(void)
 {
 	struct device_node *np;

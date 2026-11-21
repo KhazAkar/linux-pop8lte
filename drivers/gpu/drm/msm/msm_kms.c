@@ -40,6 +40,14 @@ static int aperture_mode;
 module_param(aperture_mode, int, 0444);
 MODULE_PARM_DESC(aperture_mode, "inherited-pipe aperture removal mode (0-3)");
 
+/* fire245: gates the inherited-pipe diagnostic noise (dsi/mdp5
+ * dump_inherited, late_dump delayed works, tlmm pinscope). These were
+ * bisection-era probes for the display-death signature; keep them
+ * reachable (msm.inh_dump=1) but silent by default. */
+int msm_inh_dump;
+module_param_named(inh_dump, msm_inh_dump, int, 0444);
+MODULE_PARM_DESC(inh_dump, "inherited-pipe diagnostic dumps + pinscope (0=off)");
+
 static const struct drm_mode_config_funcs mode_config_funcs = {
 	.fb_create = msm_framebuffer_create,
 	.atomic_check = msm_atomic_check,

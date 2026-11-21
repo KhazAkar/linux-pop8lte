@@ -847,7 +847,7 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	/* all init paths run above are object constructors; the live
 	 * pipeline registers remain lk2nd's until the first commit,
 	 * so this snapshot still reads the inherited configuration */
-	if (msm_display_pipe_inherited())
+	if (msm_display_pipe_inherited() && msm_inh_dump)
 		mdp5_dump_inherited(mdp5_kms, "lk");
 
 	return 0;

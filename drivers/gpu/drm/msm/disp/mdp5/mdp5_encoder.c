@@ -183,7 +183,7 @@ static void mdp5_vid_encoder_enable(struct drm_encoder *encoder)
 
 	/* settled state: intf sel + ctl_op + layers + timing engine all
 	 * armed - the point where lk and mainline configs are comparable */
-	if (msm_display_pipe_inherited()) {
+	if (msm_display_pipe_inherited() && msm_inh_dump) {
 		mdp5_dump_inherited(mdp5_kms, "commit");
 		late_dump_kms = mdp5_kms;
 		schedule_delayed_work(&mdp5_late_work,
