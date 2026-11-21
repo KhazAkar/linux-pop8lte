@@ -236,12 +236,7 @@ static int mdp5_disable(struct mdp5_kms *mdp5_kms)
 	mdp5_kms->enable_count--;
 	WARN_ON(mdp5_kms->enable_count < 0);
 
-	clk_disable_unprepare(mdp5_kms->tbu_rt_clk);
-	clk_disable_unprepare(mdp5_kms->tbu_clk);
-	clk_disable_unprepare(mdp5_kms->ahb_clk);
-	clk_disable_unprepare(mdp5_kms->axi_clk);
-	clk_disable_unprepare(mdp5_kms->core_clk);
-	clk_disable_unprepare(mdp5_kms->lut_clk);
+	/* pi117: symmetric - no clk disables either, keep lk2nd state */
 
 	return 0;
 }
@@ -252,12 +247,9 @@ static int mdp5_enable(struct mdp5_kms *mdp5_kms)
 
 	mdp5_kms->enable_count++;
 
-	clk_prepare_enable(mdp5_kms->ahb_clk);
-	clk_prepare_enable(mdp5_kms->axi_clk);
-	clk_prepare_enable(mdp5_kms->core_clk);
-	clk_prepare_enable(mdp5_kms->lut_clk);
-	clk_prepare_enable(mdp5_kms->tbu_clk);
-	clk_prepare_enable(mdp5_kms->tbu_rt_clk);
+	/* pi117: no mdp clock enables - last unexcluded hw ops in the
+	 * get_sync->runtime_resume path; lk2nd's clocks keep regs alive. */
+	DRM_DEV_ERROR(mdp5_kms->dev->dev, "pi117: mdp clk enables skipped\n");
 
 	return 0;
 }
