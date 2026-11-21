@@ -294,11 +294,12 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	else
 		(void)0;
 
-	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
-	if (ret) {
-		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
-		return ret;
-	}
+	/* pi116: no clk_bulk - the three branch enables (AHB/AXI/VSYNC) are
+	 * the last unexcluded hw ops in the enable path; lk2nd's bits keep
+	 * regs alive regardless. VSYNC enable on a live INTF is the specific
+	 * suspect. */
+	ret = 0;
+	DRM_DEV_ERROR(msm_mdss->dev, "pi116: clk_bulk skipped\n");
 
 	/*
 	 * Register access requires MDSS_MDP_CLK, which is not enabled by the
