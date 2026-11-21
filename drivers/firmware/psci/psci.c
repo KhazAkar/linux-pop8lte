@@ -127,6 +127,21 @@ __invoke_psci_fn_smc(unsigned long function_id,
 {
 	struct arm_smccc_res res;
 
+	/* PSCI-PROBE (fire228 sub-conviction): name the caller of the fids
+	 * that appear in the death window. Temporary instrumentation. */
+	switch (function_id) {
+	case 0x84000008:	/* SYSTEM_OFF (as seen in ring, arg!=0) */
+	case 0x8400000f:	/* SET_SUSPEND_MODE */
+	case 0x8400000e:	/* SYSTEM_SUSPEND */
+	case 0x84000006:	/* MIGRATE_INFO_TYPE */
+	case 0xc4000003:	/* CPU_ON64 */
+	case 0x84000002:	/* CPU_OFF */
+		pr_err("PSCI-PROBE fid=%08lx a0=%lx a1=%lx\n",
+		       function_id, arg0, arg1);
+		dump_stack();
+		break;
+	}
+
 	arm_smccc_smc(function_id, arg0, arg1, arg2, 0, 0, 0, 0, &res);
 	return res.a0;
 }
