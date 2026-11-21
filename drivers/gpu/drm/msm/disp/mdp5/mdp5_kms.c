@@ -842,16 +842,18 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	 * Still dies -> clk/icc ops wedge the fabric by themselves.
 	 * Survives -> an armed fetch is a required half of the trigger.
 	 */
+	/* pi120: raw writel - mdp5_write's enable_count WARN storm costs
+	 * ~10s of UART at 115200 baud and eats the survival window */
 	for (i = 0; i < 5; i++) {			/* ctl0..4 @ 0x1000+0x200 */
 		for (j = 0; j < 5; j++)
-			mdp5_write(mdp5_kms, 0x1000 + i*0x200 + j*4, 0);
-		mdp5_write(mdp5_kms, 0x1000 + i*0x200 + 0x24, 0);
+			writel_relaxed(0, mdp5_kms->mmio + 0x1000 + i*0x200 + j*4);
+		writel_relaxed(0, mdp5_kms->mmio + 0x1000 + i*0x200 + 0x24);
 		for (j = 0; j < 6; j++)
-			mdp5_write(mdp5_kms, 0x1000 + i*0x200 + 0x40 + j*4, 0);
-		mdp5_write(mdp5_kms, 0x1000 + i*0x200 + 0x1c, 1); /* CTL_START */
+			writel_relaxed(0, mdp5_kms->mmio + 0x1000 + i*0x200 + 0x40 + j*4);
+		writel_relaxed(1, mdp5_kms->mmio + 0x1000 + i*0x200 + 0x1c); /* CTL_START */
 	}
-	mdp5_write(mdp5_kms, 0x6a800, 0);		/* INTF1 TIMING_ENGINE_EN */
-	mdp5_write(mdp5_kms, 0x6a800 + 0xa8, 0x3);	/* FRAME_LINE_COUNT_EN */
+	writel_relaxed(0, mdp5_kms->mmio + 0x6a800);		/* INTF1 TIMING_ENGINE_EN */
+	writel_relaxed(0x3, mdp5_kms->mmio + 0x6a800 + 0xa8);	/* FRAME_LINE_COUNT_EN */
 	mdelay(20);
 	DRM_DEV_ERROR(&pdev->dev, "pi112: lk2nd pipeline disarmed pre-icc\n");
 

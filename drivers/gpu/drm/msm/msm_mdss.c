@@ -294,11 +294,12 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	else
 		(void)0;
 
-	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
-	if (ret) {
-		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
-		return ret;
-	}
+	/* pi120: skip mdss clk_bulk WITH the domain pinned - pi116 skipped
+	 * it unpinned and died via dead-window SError, a different mechanism.
+	 * Domain pin keeps the window alive on lk2nd's bits so this tests
+	 * the silent freeze, where clk_bulk was never actually excluded. */
+	ret = 0;
+	DRM_DEV_ERROR(msm_mdss->dev, "pi120: clk_bulk skipped (pinned domain)\n");
 
 	/*
 	 * Register access requires MDSS_MDP_CLK, which is not enabled by the
