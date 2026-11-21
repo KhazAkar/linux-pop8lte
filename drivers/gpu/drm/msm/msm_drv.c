@@ -261,13 +261,6 @@ static int msm_drm_init(struct device *dev, const struct drm_driver *drv)
 
 	dma_set_max_seg_size(dev, UINT_MAX);
 
-	/* pi130: skip component_bind_all entirely - dsi/gpu bind ops +
-	 * kms_init never run; all platform probes still execute. fire167
-	 * (pi113) survived with binds aborted; every dead run bound dsi+gpu.
-	 * Survives -> bind-level ops convicted (next: dsi-bind vs gpu-bind). */
-	dev_err(dev, "pi130: component_bind_all SKIPPED - no binds\n");
-	return 0;
-
 	/* Bind all our sub-components: */
 	ret = component_bind_all(dev, ddev);
 	if (ret)

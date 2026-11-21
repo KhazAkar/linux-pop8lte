@@ -236,10 +236,11 @@ int msm_drm_kms_init(struct device *dev, const struct drm_driver *drv)
 	struct drm_crtc *crtc;
 	int ret;
 
-	/* the fw fb could be anywhere in memory */
-	ret = drm_aperture_remove_framebuffers(drv);
-	if (ret)
-		return ret;
+	/* the fw fb could be anywhere in memory - on an inherited live
+	 * pipeline the simpledrm fb IS the live scanout; unregistering
+	 * it wedges the box ~10s later (fire194 died, fire195 lived). */
+	if (!msm_display_pipe_inherited())
+		ret = drm_aperture_remove_framebuffers(drv);
 
 	ret = priv->kms_init(ddev);
 	if (ret) {

@@ -285,16 +285,21 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	 * the interconnect is enabled (non-zero bandwidth). Let's make sure
 	 * that the interconnects are at least at a minimum amount.
 	 */
-	/* pi114: no icc votes anywhere on the mdp path - see mdp5_kms.c */
-	for (i = 0; i < msm_mdss->num_mdp_paths; i++)
-		(void)0;
+	/* an inherited live pipe is already fed; re-voting re-arbitrates
+	 * the RPM NoC under a running scanout */
+	if (!msm_display_pipe_inherited()) {
+		for (i = 0; i < msm_mdss->num_mdp_paths; i++)
+			icc_set_bw(msm_mdss->mdp_path[i], 0,
+				   Bps_to_icc(MIN_IB_BW));
 
-	if (msm_mdss->mdss_data && msm_mdss->mdss_data->reg_bus_bw)
-		(void)0;
-	else
-		(void)0;
+		if (msm_mdss->mdss_data && msm_mdss->mdss_data->reg_bus_bw)
+			icc_set_bw(msm_mdss->reg_bus_path, 0,
+				   msm_mdss->mdss_data->reg_bus_bw);
+		else
+			icc_set_bw(msm_mdss->reg_bus_path, 0,
+				   DEFAULT_REG_BW);
+	}
 
-	/* pi125: full bulk; AHB FSM_EN pre-cleared in probe preamble */
 	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
 	if (ret) {
 		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
@@ -347,15 +352,15 @@ static int msm_mdss_disable(struct msm_mdss *msm_mdss)
 {
 	int i;
 
-	/* pi125: match the enable - full bulk again */
 	clk_bulk_disable_unprepare(msm_mdss->num_clocks, msm_mdss->clocks);
 
-	/* pi114: no icc zero-votes on suspend either */
-	for (i = 0; i < msm_mdss->num_mdp_paths; i++)
-		(void)0;
+	if (!msm_display_pipe_inherited()) {
+		for (i = 0; i < msm_mdss->num_mdp_paths; i++)
+			icc_set_bw(msm_mdss->mdp_path[i], 0, 0);
 
-	if (msm_mdss->reg_bus_path)
-		(void)0;
+		if (msm_mdss->reg_bus_path)
+			icc_set_bw(msm_mdss->reg_bus_path, 0, 0);
+	}
 
 	return 0;
 }
@@ -378,19 +383,19 @@ static int msm_mdss_reset(struct device *dev)
 	struct reset_control *reset;
 
 	reset = reset_control_get_optional_exclusive(dev, NULL);
-	dev_err(dev, "pi128: mdss reset acquire: %s (pulse SKIPPED - keep lk2nd socket live)\n",
-		!reset ? "NULL (no-op)" :
-		IS_ERR(reset) ? "ERR" : "OK");
-	if (reset && !IS_ERR(reset)) {
-		reset_control_put(reset);
-		return 0;
-	}
 	if (!reset) {
 		/* Optional reset not specified */
 		return 0;
 	} else if (IS_ERR(reset)) {
 		return dev_err_probe(dev, PTR_ERR(reset),
 				     "failed to acquire mdss reset\n");
+	}
+
+	if (msm_display_pipe_inherited()) {
+		/* a BCR pulse would drop the live socket under the
+		 * running scanout */
+		reset_control_put(reset);
+		return 0;
 	}
 
 	reset_control_assert(reset);

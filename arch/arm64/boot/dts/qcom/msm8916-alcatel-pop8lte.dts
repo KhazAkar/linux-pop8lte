@@ -244,6 +244,11 @@
 
 &mdss {
 	status = "okay";
+
+	/* lk2nd hands over a live, already-configured display pipeline
+	 * (cont-splash) whose fabric stays partly TZ-owned; drivers must
+	 * inherit it instead of re-initializing clocks/icc/scanout. */
+	qcom,display-pipe-inherited;
 };
 
 &mdss_dsi0 {

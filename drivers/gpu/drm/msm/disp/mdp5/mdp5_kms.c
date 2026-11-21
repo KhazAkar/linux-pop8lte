@@ -720,26 +720,19 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	/* we need to set a default rate before enabling.  Set a safe
 	 * rate first, then figure out hw revision, and then set a
 	 * more optimal rate:
+	 * An inherited live pipe already runs a valid rate; an RCG
+	 * re-rate mid-run can't complete its update handshake.
 	 */
-	/* pi115: keep lk2nd's core_clk rate - an RCG re-rate on a clock
-	 * domain mid-run is the remaining disruptive clock op. */
-	clk_get_rate(mdp5_kms->core_clk);
+	if (!msm_display_pipe_inherited())
+		clk_set_rate(mdp5_kms->core_clk, 200000000);
 
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
 
-	/* pi129: bail BEFORE pm_runtime_get_sync - the last unexonerated
-	 * HW touch in the pi113->pi128 window is the genpd/RPM power op.
-	 * Survives -> get_sync/genpd/RPM vote is the killer. Dies -> the
-	 * trigger is the pure bind preamble (attach ops/ioremaps). */
-	DRM_DEV_ERROR(&pdev->dev, "pi129: bail before get_sync - no HW power op\n");
-	ret = -ENODEV;
-	goto fail;
-
-	pm_runtime_get_sync(&pdev->dev);
-	DRM_DEV_ERROR(&pdev->dev, "pi127: ahb fsm-bypassed + full bulk, bailing\n");
-	ret = -ENODEV;
-	goto fail;
+	/* an inherited pipe is already powered; pin the domain so a
+	 * collapse can't take the live scanout down with it */
+	if (msm_display_pipe_inherited())
+		pm_runtime_get_sync(&pdev->dev);
 
 	read_mdp_hw_revision(mdp5_kms, &major, &minor);
 
@@ -754,8 +747,8 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	mdp5_kms->caps = config->hw->mdp.caps;
 
 	/* TODO: compute core clock rate at runtime */
-	/* pi115: no second re-rate either */
-	clk_get_rate(mdp5_kms->core_clk);
+	if (!msm_display_pipe_inherited())
+		clk_set_rate(mdp5_kms->core_clk, config->hw->max_clk);
 
 	/*
 	 * Some chipsets have a Shared Memory Pool (SMP), while others
@@ -816,11 +809,17 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
 		return 0;
 	}
 
-	/* pi114: skip ALL icc votes - RPM NoC re-arbitration is the remaining
-	 * never-excluded fabric-wide op. Full path otherwise (modeset runs);
-	 * if the box survives, the icc/RPM re-arb is the wedge. */
-	DRM_DEV_ERROR(&pdev->dev, "pi114: icc votes skipped\n");
-	(void)path0; (void)path1; (void)path_rot;
+	/* an inherited live pipe is already fed; re-voting re-arbitrates
+	 * the RPM NoC under a running scanout */
+	if (msm_display_pipe_inherited())
+		return 0;
+
+	icc_set_bw(path0, 0, MBps_to_icc(6400));
+
+	if (!IS_ERR_OR_NULL(path1))
+		icc_set_bw(path1, 0, MBps_to_icc(6400));
+	if (!IS_ERR_OR_NULL(path_rot))
+		icc_set_bw(path_rot, 0, MBps_to_icc(6400));
 
 	return 0;
 }
@@ -828,7 +827,7 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
 static int mdp5_dev_probe(struct platform_device *pdev)
 {
 	struct mdp5_kms *mdp5_kms;
-	int ret, irq, i, j;
+	int ret, irq;
 
 	DBG("");
 
@@ -839,6 +838,10 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	if (!mdp5_kms)
 		return -ENOMEM;
 
+	ret = mdp5_setup_interconnect(pdev);
+	if (ret)
+		return ret;
+
 	mdp5_kms->pdev = pdev;
 
 	spin_lock_init(&mdp5_kms->resource_lock);
@@ -846,50 +849,6 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	mdp5_kms->mmio = msm_ioremap(pdev, "mdp_phys");
 	if (IS_ERR(mdp5_kms->mmio))
 		return PTR_ERR(mdp5_kms->mmio);
-
-	/* pi128: BCR reset SKIPPED in msm_mdss_reset - lk2nd's socket stays
-	 * live+connected (fire185: pipeline streams until the ~36s bind).
-	 * No forced write either - reads only; clk_bulk's RMW on an
-	 * already-enabled branch is a no-op. Survives -> the reset's
-	 * socket-drop was the wedge precursor (missing step = re-secure
-	 * after power events, i.e. real restore_sec_cfg). Dies -> even
-	 * a live socket + enable kills. */
-	{
-		void __iomem *gcc = ioremap(0x184d000, 0x1000);
-		void __iomem *noc = ioremap(0x1826000, 0x2000);
-		if (gcc) {
-			DRM_DEV_ERROR(&pdev->dev,
-				"pi128: pre-enable bcr=%08x gdscr=%08x cbcr=%08x\n",
-				readl_relaxed(gcc + 0x74), readl_relaxed(gcc + 0x78),
-				readl_relaxed(gcc + 0x7c));
-			iounmap(gcc);
-		}
-		if (noc) {
-			DRM_DEV_ERROR(&pdev->dev,
-				"pi128: snoc cmd=%08x cfg=%08x pcnoc cmd=%08x cfg=%08x\n",
-				readl_relaxed(noc + 0x4), readl_relaxed(noc + 0x8),
-				readl_relaxed(noc + 0x1000), readl_relaxed(noc + 0x1004));
-			iounmap(noc);
-		}
-	}
-
-	/* pi112: disarm the inherited lk2nd fetch path BEFORE the kernel's
-	 * first icc/clk ops (setup_interconnect votes, core_clk set_rate,
-	 * clk_bulk cycles). lk2nd's clocks keep the reg window writable.
-	 * pi104's INTF1 kill wrote v1.4 base 0x21200 - dead space on this
-	 * v1.6 part (INTF1 @ 0x6a800) - so "armed fetch" was never excluded.
-	 * Still dies -> clk/icc ops wedge the fabric by themselves.
-	 * Survives -> an armed fetch is a required half of the trigger.
-	 */
-	/* pi128: disarm SKIPPED - pipeline stays live end-to-end (reset
-	 * skipped too). Touching a live fetch mid-stream could itself be
-	 * the wedge - this cell leaves everything lk2nd armed untouched. */
-	DRM_DEV_ERROR(&pdev->dev, "pi128: disarm skipped - pipeline left live\n");
-	(void)i; (void)j;
-
-	ret = mdp5_setup_interconnect(pdev);
-	if (ret)
-		return ret;
 
 	/* mandatory clocks: */
 	ret = get_clk(pdev, &mdp5_kms->axi_clk, "bus", true);

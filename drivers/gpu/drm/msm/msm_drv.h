@@ -289,6 +289,28 @@ struct drm_framebuffer *msm_framebuffer_create(struct drm_device *dev,
 struct drm_framebuffer * msm_alloc_stolen_fb(struct drm_device *dev,
 		int w, int h, int p, uint32_t format);
 
+/*
+ * Devices whose bootloader hands over a live display pipeline (e.g.
+ * lk2nd cont-splash on pop8lte) mark the mdss node with
+ * "qcom,display-pipe-inherited". Re-initializing such a pipeline
+ * (resets, clock re-rates, icc re-votes, aperture eviction) can be
+ * fatal because parts of the surrounding fabric stay owned by the
+ * secure world; drivers must inherit the existing state instead.
+ */
+static inline bool msm_display_pipe_inherited(void)
+{
+	struct device_node *np;
+	bool ret = false;
+
+	for_each_compatible_node(np, NULL, "qcom,mdss") {
+		ret = of_property_read_bool(np, "qcom,display-pipe-inherited");
+		if (ret)
+			break;
+	}
+	of_node_put(np);
+	return ret;
+}
+
 #ifdef CONFIG_DRM_FBDEV_EMULATION
 void msm_fbdev_setup(struct drm_device *dev);
 #else

@@ -350,10 +350,17 @@ int msm_dsi_runtime_resume(struct device *dev)
 
 int dsi_link_clk_set_rate_6g(struct msm_dsi_host *msm_host)
 {
-	int ret;
+		int ret;
 
 	DBG("Set clk rates: pclk=%lu, byteclk=%lu",
 	    msm_host->pixel_clk_rate, msm_host->byte_clk_rate);
+
+	/* an inherited live pipe already has the link clocks rated by the
+	 * bootloader; clk_rcg2_configure on a RUNNING clock can't finish
+	 * its update handshake ("rcg didn't update") and leaves the link
+	 * erroring (status=6 DLN0_PHY|FIFO storm - fire196). */
+	if (msm_display_pipe_inherited())
+		return 0;
 
 	ret = dev_pm_opp_set_rate(&msm_host->pdev->dev,
 				  msm_host->byte_clk_rate);
