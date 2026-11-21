@@ -3,6 +3,7 @@
 #include <linux/clk.h>
 #include <linux/of_clk.h>
 #include <linux/minmax.h>
+#include <linux/mm.h>
 #include <linux/of_address.h>
 #include <linux/platform_data/simplefb.h>
 #include <linux/platform_device.h>
@@ -25,8 +26,11 @@
 #include <drm/drm_gem_shmem_helper.h>
 #include <drm/drm_managed.h>
 #include <drm/drm_modeset_helper_vtables.h>
+#include <drm/drm_client.h>
 #include <drm/drm_panic.h>
 #include <drm/drm_probe_helper.h>
+
+#include "../drm_crtc_internal.h"
 
 #define DRIVER_NAME	"simpledrm"
 #define DRIVER_DESC	"DRM driver for simple-framebuffer platform devices"
@@ -1032,12 +1036,39 @@ static struct drm_device *simpledrm_last_dev;
 static bool simpledrm_noop_remove;
 module_param_named(noop_remove, simpledrm_noop_remove, bool, 0444);
 
+/* +18s wedge sub-conviction, second split: fire219 convicted
+ * drm_dev_unplug (unregister+unmap), ordering exonerated (manual
+ * unplug post-modeset still dies). Now split inside the cascade:
+ *   1 drm_dev_unregister only  2 drm_client_dev_unregister (fb0 drop)
+ *   3 drm_modeset_unregister_all  4 unmap_mapping_range
+ *   else full drm_dev_unplug */
 static int simpledrm_unplug_set(const char *val, const struct kernel_param *kp)
 {
-	if (!simpledrm_last_dev)
+	struct drm_device *dev = simpledrm_last_dev;
+	unsigned int mode;
+
+	if (!dev)
 		return -ENODEV;
-	dev_info(simpledrm_last_dev->dev, "PS manual unplug\n");
-	drm_dev_unplug(simpledrm_last_dev);
+	if (kstrtouint(val, 0, &mode))
+		mode = 6;
+	dev_info(dev->dev, "PS manual unplug mode=%u\n", mode);
+	switch (mode) {
+	case 1:
+		drm_dev_unregister(dev);
+		break;
+	case 2:
+		drm_client_dev_unregister(dev);
+		break;
+	case 3:
+		drm_modeset_unregister_all(dev);
+		break;
+	case 4:
+		unmap_mapping_range(dev->anon_inode->i_mapping, 0, 0, 1);
+		break;
+	default:
+		drm_dev_unplug(dev);
+		break;
+	}
 	return 0;
 }
 static const struct kernel_param_ops simpledrm_unplug_ops = {
