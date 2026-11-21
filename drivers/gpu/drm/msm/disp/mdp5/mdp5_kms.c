@@ -827,6 +827,15 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	if (!msm_disp_drv_should_bind(&pdev->dev, false))
 		return -ENODEV;
 
+	/* pi113: noprobe - bail before ioremap/icc/clk-claims/component work.
+	 * The whole mdp path (all enable-path ops) never executes; dsi host,
+	 * panel and the mdss wrapper still bind. Survives -> trigger is in
+	 * mdp's own ops, bisect downward. Dies -> display is exonerated as a
+	 * whole and the killer is a ~47s landmine with no mdp dependency.
+	 */
+	DRM_DEV_ERROR(&pdev->dev, "pi113: noprobe bail\n");
+	return -ENODEV;
+
 	mdp5_kms = devm_kzalloc(&pdev->dev, sizeof(*mdp5_kms), GFP_KERNEL);
 	if (!mdp5_kms)
 		return -ENOMEM;
