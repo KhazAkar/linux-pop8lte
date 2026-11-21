@@ -244,10 +244,6 @@
 
 &mdss {
 	status = "okay";
-	/* pi96: no genpd -> MDSS_GDSC never written by the kernel; lk2nd's
-	 * cont-splash domain state persists. Isolates GDSC write vs clocks.
-	 */
-	/delete-property/ power-domains;
 };
 
 &mdss_dsi0 {

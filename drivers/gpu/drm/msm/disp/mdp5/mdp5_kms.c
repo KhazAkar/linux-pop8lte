@@ -252,10 +252,12 @@ static int mdp5_enable(struct mdp5_kms *mdp5_kms)
 
 	mdp5_kms->enable_count++;
 
-	/* pi102: ALL clk enables removed - mdp5_enable is now pure
-	 * bookkeeping (enable_count++). Tests whether the resume's clock
-	 * writes or the PM path alone arms the deadline. */
-	DRM_DEV_ERROR(mdp5_kms->dev->dev, "pi102: mdp5_enable no-clk\n");
+	clk_prepare_enable(mdp5_kms->ahb_clk);
+	clk_prepare_enable(mdp5_kms->axi_clk);
+	clk_prepare_enable(mdp5_kms->core_clk);
+	clk_prepare_enable(mdp5_kms->lut_clk);
+	clk_prepare_enable(mdp5_kms->tbu_clk);
+	clk_prepare_enable(mdp5_kms->tbu_rt_clk);
 
 	return 0;
 }
@@ -724,36 +726,7 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
 
-	/* pi93: forbid runtime suspend on the mdp device - if the MDSS
-	 * gdsc on/off cycle is the ~18s killer, pinning usage_count >0
-	 * means the domain is powered once and never collapses.
-	 */
-	pm_runtime_forbid(&pdev->dev);
-	DRM_DEV_ERROR(dev->dev, "pi93: forbid mdp runtime suspend\n");
-
-	/* pi102: get_sync path restored, but mdp5_enable does zero clk
-	 * enables. If this dies, the armed thing is the PM resume chain
-	 * itself (supplier resumes + bookkeeping); if it survives, the
-	 * clock enables inside mdp5_enable were the payload. */
-	pm_runtime_get_sync(&pdev->dev);
-	pm_runtime_put_sync(&pdev->dev);
-	major = 0; minor = 0;
-
-	/* pi104: kill the lk2nd pipeline inside the bail window - the same
-	 * INTF shutdown upstream does at 524-533 (intf1 @ base 0x21200 on
-	 * msm8916). fire156 proved: bind@36.3 -> total freeze @~47.5 ->
-	 * PMIC-side cold reset ~54.3. If the still-running autorefresh
-	 * pipeline wedges the fabric ~11s after resume, disabling the
-	 * timing engine must let the box survive with the same armed
-	 * state. */
-	mdp5_write(mdp5_kms, 0x21200, 0);        /* INTF1 TIMING_ENGINE_EN */
-	mdp5_write(mdp5_kms, 0x21200 + 0xa8, 0x3); /* FRAME_LINE_COUNT_EN */
-	mdelay(16);
-	DRM_DEV_ERROR(dev->dev, "pi104: intf1 killed, pipeline off\n");
-
-	DRM_DEV_ERROR(dev->dev, "pi102: get_sync, no-clk enable\n");
-	ret = -ENODEV;
-	goto fail;
+	read_mdp_hw_revision(mdp5_kms, &major, &minor);
 
 	mdp5_kms->cfg = mdp5_cfg_init(mdp5_kms, major, minor);
 	if (IS_ERR(mdp5_kms->cfg)) {

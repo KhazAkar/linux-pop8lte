@@ -280,13 +280,11 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 {
 	int ret, i;
 
-	/* pi95: skip interconnect votes - if the box survives with GDSC on
-	 * and clocks enabled but no RPM bandwidth requests, the icc/RPM
-	 * vote path is the armed op.
+	/*
+	 * Several components have AXI clocks that can only be turned on if
+	 * the interconnect is enabled (non-zero bandwidth). Let's make sure
+	 * that the interconnects are at least at a minimum amount.
 	 */
-	DRM_DEV_ERROR(msm_mdss->dev, "pi95: skip icc_set_bw\n");
-	goto skip_icc;
-
 	for (i = 0; i < msm_mdss->num_mdp_paths; i++)
 		icc_set_bw(msm_mdss->mdp_path[i], 0, Bps_to_icc(MIN_IB_BW));
 
@@ -296,7 +294,6 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	else
 		icc_set_bw(msm_mdss->reg_bus_path, 0,
 			   DEFAULT_REG_BW);
-skip_icc:
 
 	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
 	if (ret) {
@@ -487,12 +484,11 @@ static struct msm_mdss *msm_mdss_init(struct platform_device *pdev, bool is_mdp5
 
 static int __maybe_unused mdss_runtime_suspend(struct device *dev)
 {
-	/* pi97: never power down - if the box survives, the disable-path
-	 * ops (clk_bulk_disable + icc_set_bw(0)) were the killers; if it
-	 * still dies, the powered-on state itself is armed (TZ-side timer).
-	 */
-	DRM_DEV_ERROR(dev, "pi97: suspend no-op\n");
-	return 0;
+	struct msm_mdss *mdss = dev_get_drvdata(dev);
+
+	DBG("");
+
+	return msm_mdss_disable(mdss);
 }
 
 static int __maybe_unused mdss_runtime_resume(struct device *dev)
