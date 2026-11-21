@@ -294,8 +294,8 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	else
 		(void)0;
 
-	/* pi124: bus only (index 1); skip ahb+vsync */
-	ret = clk_bulk_prepare_enable(1, msm_mdss->clocks + 1);
+	/* pi125: full bulk; AHB FSM_EN pre-cleared in probe preamble */
+	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
 	if (ret) {
 		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
 		return ret;
@@ -347,8 +347,8 @@ static int msm_mdss_disable(struct msm_mdss *msm_mdss)
 {
 	int i;
 
-	/* pi124: match the enable slice - only axi enabled */
-	clk_bulk_disable_unprepare(1, msm_mdss->clocks + 1);
+	/* pi125: match the enable - full bulk again */
+	clk_bulk_disable_unprepare(msm_mdss->num_clocks, msm_mdss->clocks);
 
 	/* pi114: no icc zero-votes on suspend either */
 	for (i = 0; i < msm_mdss->num_mdp_paths; i++)

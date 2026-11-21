@@ -728,11 +728,11 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
 
-	/* pi124: same cell, mdss clk_bulk enables axi only
-	 * (ahb+vsync skipped). Dies -> ANY mdss branch vote kills
-	 * (RPM arbiter class); survives -> AHB/PCNOC specifically. */
+	/* pi125: same cell as pi121 (preamble + full clk_bulk, bail) except
+	 * ahb was pre-enabled with NOC_HANDSHAKE_FSM_EN=0 - single-bit
+	 * delta vs fire175's dead run. */
 	pm_runtime_get_sync(&pdev->dev);
-	DRM_DEV_ERROR(&pdev->dev, "pi124: axi only ran (no ahb/vsync), bailing\n");
+	DRM_DEV_ERROR(&pdev->dev, "pi125: ahb fsm-bypassed + full bulk, bailing\n");
 	ret = -ENODEV;
 	goto fail;
 
@@ -841,6 +841,21 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	mdp5_kms->mmio = msm_ioremap(pdev, "mdp_phys");
 	if (IS_ERR(mdp5_kms->mmio))
 		return PTR_ERR(mdp5_kms->mmio);
+
+	/* pi125: enable GCC_MDSS_AHB with NOC_HANDSHAKE_FSM_EN=0 BEFORE the
+	 * disarm - mdss reset now clears lk2nd residue, so the window is
+	 * dead without ahb. Write 0x1 = CLK_ENABLE with FSM bypassed
+	 * (software gate, same class as AXI/VSYNC reset defaults).
+	 * Survives -> the parked SlaveReady/SocketConnect handshake was the
+	 * wedge. Dies -> the ahb clock output itself is lethal. */
+	{
+		void __iomem *gcc = ioremap(0x184d000, 0x1000);
+		if (gcc) {
+			writel_relaxed(0x00000001, gcc + 0x7c);
+			DRM_DEV_ERROR(&pdev->dev, "pi125: ahb forced on, FSM_EN=0\n");
+			iounmap(gcc);
+		}
+	}
 
 	/* pi112: disarm the inherited lk2nd fetch path BEFORE the kernel's
 	 * first icc/clk ops (setup_interconnect votes, core_clk set_rate,
