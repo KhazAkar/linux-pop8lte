@@ -826,6 +826,17 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	if (IS_ERR(mdp5_kms->mmio))
 		return PTR_ERR(mdp5_kms->mmio);
 
+	/* pi118: minimal register-access cell - ioremap + one read + one
+	 * write to the mdp window, then bail before icc/clk/pm/disarm.
+	 * Every dead run touched this window; no survivor did. If this
+	 * dies, the trigger is the bus access itself - fabric/xPU level. */
+	{
+		u32 v = readl_relaxed(mdp5_kms->mmio + 0x0); /* MDP HW_REV */
+		writel_relaxed(v, mdp5_kms->mmio + 0x0);
+		DRM_DEV_ERROR(&pdev->dev, "pi118: mdp window r/w = %08x\n", v);
+	}
+	return -ENODEV;
+
 	/* pi112: disarm the inherited lk2nd fetch path BEFORE the kernel's
 	 * first icc/clk ops (setup_interconnect votes, core_clk set_rate,
 	 * clk_bulk cycles). lk2nd's clocks keep the reg window writable.
