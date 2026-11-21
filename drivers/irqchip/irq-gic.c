@@ -355,6 +355,19 @@ static void __exception_irq_entry gic_handle_irq(struct pt_regs *regs)
 		if (unlikely(irqnr >= 1020))
 			break;
 
+		/* BISECT 2026-11-21: real-IRQ ring (fire158/159: ~half of all
+		 * IAR reads were 0x3fe/0x3ff spurious and the wq heartbeat died
+		 * ~0.45 s before the timer wheel - IRQ starvation signature).
+		 * Log real deliveries only so the tail names the storm line. */
+		{
+			u32 slot = bootmark_irq_real_cnt++ & 31;
+
+			bootmark_irq_real[slot] =
+				(raw_smp_processor_id() << 16) | irqnr;
+			bootmark_clean(&bootmark_irq_real[slot]);
+			bootmark_clean(&bootmark_irq_real_cnt);
+		}
+
 		if (static_branch_likely(&supports_deactivate_key))
 			writel_relaxed(irqstat, cpu_base + GIC_CPU_EOI);
 		isb();

@@ -118,6 +118,14 @@ static int a3xx_hw_init(struct msm_gpu *gpu)
 
 	DBG("%s", gpu->name);
 
+	/* pi88: stub gpu has nr_rings=0 and never touches hw; hw_init would
+	 * NULL-deref gpu->rb[0]. Report success and stay dark.
+	 */
+	if (!gpu->nr_rings) {
+		DRM_DEV_INFO(&gpu->pdev->dev, "a3xx stub hw_init: no rings\n");
+		return 0;
+	}
+
 	if (adreno_is_a305(adreno_gpu)) {
 		/* Set up 16 deep read/write request queues: */
 		gpu_write(gpu, REG_A3XX_VBIF_IN_RD_LIM_CONF0, 0x10101010);

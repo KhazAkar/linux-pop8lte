@@ -78,7 +78,7 @@
 
 	backlight: backlight {
 		compatible = "pwm-backlight";
-		pwms = <&pm8916_pwm 0 10000>;
+		pwms = <&pm8916_pwm 0 100000>;
 
 		brightness-levels = <0 255>;
 		num-interpolated-steps = <255>;
@@ -211,12 +211,43 @@
 	status = "okay";
 };
 
+/* Our el3rt secure monitor does not implement the qcom SCM secure
+ * pagetable calls (qcom_scm_iommu_secure_ptbl_size/init). A single
+ * "-sec" context makes the whole apps SMMU probe fail (-EIO) and takes
+ * MDP display out with it. VFE and VENUS secure paths are unused here;
+ * relabel them "-ns" so the SMMU is fully programmed from NS.
+ */
+&apps_iommu {
+	iommu-ctx@3000 {
+		compatible = "qcom,msm-iommu-v1-ns";
+	};
+
+	iommu-ctx@5000 {
+		compatible = "qcom,msm-iommu-v1-ns";
+	};
+};
+
+/* pi84: bisection convicted an iommu domain left attached on a ctx bank
+ * that the no-op restore_sec_cfg never really handed to NS: attach that
+ * survives ~18s -> SoC reset, detach disarms it (pi79). Strip iommus so
+ * MDP uses the upstream phys-contig scanout fallback and no ctx bank is
+ * ever touched. GPU is currently stubbed, its iommus go too.
+ */
+&mdss_mdp {
+	/delete-property/ iommus;
+};
+
 &gpu {
 	status = "okay";
+	/delete-property/ iommus;
 };
 
 &mdss {
 	status = "okay";
+	/* pi96: no genpd -> MDSS_GDSC never written by the kernel; lk2nd's
+	 * cont-splash domain state persists. Isolates GDSC write vs clocks.
+	 */
+	/delete-property/ power-domains;
 };
 
 &mdss_dsi0 {

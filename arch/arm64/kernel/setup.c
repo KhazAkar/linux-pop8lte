@@ -50,6 +50,8 @@ volatile u32 bootmark_irq_cnt;
 volatile u32 bootmark_irq_done;
 volatile u32 bootmark_irq_stage;	/* 1 = entered el1h_64_irq_handler, 2 = handler returned */
 volatile u32 bootmark_irq_log[16];	/* last IAR irqnrs seen in gic_handle_irq */
+volatile u32 bootmark_irq_real[32];	/* last real INTIDs: cpu<<16 | irqnr */
+volatile u32 bootmark_irq_real_cnt;
 volatile u32 bootmark_timer_cnt;
 volatile u32 bootmark_timer_irq;
 volatile u32 *bootmark_tlmm_cfg;

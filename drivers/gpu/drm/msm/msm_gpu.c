@@ -935,7 +935,6 @@ int msm_gpu_init(struct drm_device *drm, struct platform_device *pdev,
 
 	msm_devfreq_init(gpu);
 
-
 	gpu->aspace = gpu->funcs->create_address_space(gpu, pdev);
 
 	if (gpu->aspace == NULL)
@@ -944,6 +943,18 @@ int msm_gpu_init(struct drm_device *drm, struct platform_device *pdev,
 		ret = PTR_ERR(gpu->aspace);
 		goto fail;
 	}
+
+	/* pi81: skip memptrs GEM map + ringbuffers (the convicted killer op)
+	 * but bind OK so the aggregate completes and mdp5 modesets for real.
+	 */
+	DRM_DEV_ERROR(drm->dev, "pi81: stub gpu - no memptrs/rings\n");
+	gpu->nr_rings = 0;
+	refcount_set(&gpu->sysprof_active, 1);
+	/* pi89: forbid runtime suspend - if the GPU cx gdsc collapse via RPM
+	 * is the ~18s killer, pinning runtime usage_count >0 prevents it.
+	 */
+	pm_runtime_forbid(&pdev->dev);
+	return 0;
 
 	memptrs = msm_gem_kernel_new(drm,
 		sizeof(struct msm_rbmemptrs) * nr_rings,
