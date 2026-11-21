@@ -294,8 +294,8 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	else
 		(void)0;
 
-	/* pi123: iface only (index 0); skip axi+vsync */
-	ret = clk_bulk_prepare_enable(1, msm_mdss->clocks);
+	/* pi124: bus only (index 1); skip ahb+vsync */
+	ret = clk_bulk_prepare_enable(1, msm_mdss->clocks + 1);
 	if (ret) {
 		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
 		return ret;
@@ -347,8 +347,8 @@ static int msm_mdss_disable(struct msm_mdss *msm_mdss)
 {
 	int i;
 
-	/* pi123: match the enable slice - only iface enabled */
-	clk_bulk_disable_unprepare(1, msm_mdss->clocks);
+	/* pi124: match the enable slice - only axi enabled */
+	clk_bulk_disable_unprepare(1, msm_mdss->clocks + 1);
 
 	/* pi114: no icc zero-votes on suspend either */
 	for (i = 0; i < msm_mdss->num_mdp_paths; i++)
@@ -378,6 +378,9 @@ static int msm_mdss_reset(struct device *dev)
 	struct reset_control *reset;
 
 	reset = reset_control_get_optional_exclusive(dev, NULL);
+	dev_err(dev, "pi124: mdss reset acquire: %s\n",
+		!reset ? "NULL (no-op)" :
+		IS_ERR(reset) ? "ERR" : "OK");
 	if (!reset) {
 		/* Optional reset not specified */
 		return 0;

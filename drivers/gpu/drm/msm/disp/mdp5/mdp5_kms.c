@@ -728,11 +728,11 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
 
-	/* pi123: same cell, mdss clk_bulk enables iface only
-	 * (axi+vsync skipped). AHB dies -> register-interface enable
-	 * itself is lethal; survives -> AXI data path convicted. */
+	/* pi124: same cell, mdss clk_bulk enables axi only
+	 * (ahb+vsync skipped). Dies -> ANY mdss branch vote kills
+	 * (RPM arbiter class); survives -> AHB/PCNOC specifically. */
 	pm_runtime_get_sync(&pdev->dev);
-	DRM_DEV_ERROR(&pdev->dev, "pi123: ahb only ran (no axi/vsync), bailing\n");
+	DRM_DEV_ERROR(&pdev->dev, "pi124: axi only ran (no ahb/vsync), bailing\n");
 	ret = -ENODEV;
 	goto fail;
 
