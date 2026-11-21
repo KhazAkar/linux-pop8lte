@@ -728,11 +728,11 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
 
-	/* pi121: run ONLY the get_sync -> mdss resume -> clk_bulk, then
-	 * bail. Isolates {disarm writes, icc_get, claims, PM, clk_bulk}
-	 * from everything downstream (hw_rev read, modeset, INTR_EN). */
+	/* pi122: same cell as pi121 but mdss clk_bulk skips the vsync
+	 * branch (msm_mdss_enable slices num_clocks-1). Splits the
+	 * convicted three-branch enable into {iface,bus} vs {vsync}. */
 	pm_runtime_get_sync(&pdev->dev);
-	DRM_DEV_ERROR(&pdev->dev, "pi121: clk_bulk ran, bailing\n");
+	DRM_DEV_ERROR(&pdev->dev, "pi122: ahb+axi ran (no vsync), bailing\n");
 	ret = -ENODEV;
 	goto fail;
 

@@ -294,7 +294,9 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	else
 		(void)0;
 
-	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
+	/* pi122: skip vsync branch (index 2); enable iface+bus only */
+	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks - 1,
+				      msm_mdss->clocks);
 	if (ret) {
 		dev_err(msm_mdss->dev, "clock enable failed, ret:%d\n", ret);
 		return ret;
@@ -346,7 +348,9 @@ static int msm_mdss_disable(struct msm_mdss *msm_mdss)
 {
 	int i;
 
-	clk_bulk_disable_unprepare(msm_mdss->num_clocks, msm_mdss->clocks);
+	/* pi122: match the enable slice - vsync never enabled */
+	clk_bulk_disable_unprepare(msm_mdss->num_clocks - 1,
+				   msm_mdss->clocks);
 
 	/* pi114: no icc zero-votes on suspend either */
 	for (i = 0; i < msm_mdss->num_mdp_paths; i++)
