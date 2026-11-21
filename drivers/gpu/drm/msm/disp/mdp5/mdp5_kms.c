@@ -721,7 +721,9 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	 * rate first, then figure out hw revision, and then set a
 	 * more optimal rate:
 	 */
-	clk_set_rate(mdp5_kms->core_clk, 200000000);
+	/* pi115: keep lk2nd's core_clk rate - an RCG re-rate on a clock
+	 * domain mid-run is the remaining disruptive clock op. */
+	clk_get_rate(mdp5_kms->core_clk);
 
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
@@ -739,7 +741,8 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	mdp5_kms->caps = config->hw->mdp.caps;
 
 	/* TODO: compute core clock rate at runtime */
-	clk_set_rate(mdp5_kms->core_clk, config->hw->max_clk);
+	/* pi115: no second re-rate either */
+	clk_get_rate(mdp5_kms->core_clk);
 
 	/*
 	 * Some chipsets have a Shared Memory Pool (SMP), while others
