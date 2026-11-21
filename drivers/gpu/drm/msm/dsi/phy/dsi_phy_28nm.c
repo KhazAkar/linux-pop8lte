@@ -477,6 +477,15 @@ static int dsi_pll_28nm_vco_prepare_lp(struct clk_hw *hw)
 	if (unlikely(pll_28nm->phy->pll_on))
 		return 0;
 
+	/* an inherited live pipe already runs this PLL; resetting it
+	 * mid-stream kills the link and the re-lock then fails with
+	 * -EINVAL (fire197). Adopt the running PLL instead. */
+	if (msm_display_pipe_inherited() &&
+	    dsi_pll_28nm_clk_is_enabled(hw)) {
+		pll_28nm->phy->pll_on = true;
+		return 0;
+	}
+
 	pll_28nm_software_reset(pll_28nm);
 
 	/*
@@ -803,6 +812,23 @@ static int dsi_28nm_phy_enable(struct msm_dsi_phy *phy,
 	u32 val;
 
 	DBG("");
+
+	if (msm_display_pipe_inherited()) {
+		/* an inherited live pipe already has PHY regulators,
+		 * D-PHY timing and lane config programmed by the
+		 * bootloader; rewriting them mid-stream disturbs the
+		 * live link. Only compute shared timings - the host
+		 * ctrl needs them. */
+		int ret = msm_dsi_dphy_timing_calc(timing, clk_req);
+
+		if (ret) {
+			DRM_DEV_ERROR(&phy->pdev->dev,
+				      "%s: D-PHY timing calculation failed\n",
+				      __func__);
+			return ret;
+		}
+		return 0;
+	}
 
 	if (msm_dsi_dphy_timing_calc(timing, clk_req)) {
 		DRM_DEV_ERROR(&phy->pdev->dev,

@@ -26,10 +26,13 @@ static inline struct a080ean01 *to_a080ean01(struct drm_panel *panel)
 
 static void a080ean01_reset(struct a080ean01 *ctx)
 {
+	dev_info(&ctx->dsi->dev, "PS reset: ->0\n");
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	msleep(20);
+	dev_info(&ctx->dsi->dev, "PS reset: ->1\n");
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 	msleep(20);
+	dev_info(&ctx->dsi->dev, "PS reset: ->0\n");
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	msleep(20);
 }
@@ -68,11 +71,44 @@ static int a080ean01_off(struct a080ean01 *ctx)
 	return dsi_ctx.accum_err;
 }
 
+static bool a080ean01_inherited(void)
+{
+	struct device_node *np;
+	bool ret = false;
+
+	for_each_compatible_node(np, NULL, "qcom,mdss") {
+		ret = of_property_read_bool(np, "qcom,display-pipe-inherited");
+		if (ret)
+			break;
+	}
+	of_node_put(np);
+	return ret;
+}
+
 static int a080ean01_prepare(struct drm_panel *panel)
 {
 	struct a080ean01 *ctx = to_a080ean01(panel);
 	struct device *dev = &ctx->dsi->dev;
 	int ret;
+
+	/* With an inherited live pipeline the panel is already
+	 * initialized by SBL/lk2nd; re-driving reset and the init
+	 * sequence mid-stream is a stock-vs-mainline difference we
+	 * isolate for diagnosis. The vendor kernel still sends
+	 * display_on (0x29) as on-command-sec at 30ms - SBL never
+	 * does, and this panel may watchdog to blank without the
+	 * handshake. */
+	dev_info(dev, "PS prepare\n");
+	if (a080ean01_inherited()) {
+		struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
+
+		dev_info(dev, "inherited display pipe: sending display_on only\n");
+		mipi_dsi_msleep(&dsi_ctx, 30);
+		mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
+		if (dsi_ctx.accum_err)
+			dev_err(dev, "display_on failed: %d\n", dsi_ctx.accum_err);
+		return 0;
+	}
 
 	a080ean01_reset(ctx);
 
@@ -92,10 +128,12 @@ static int a080ean01_unprepare(struct drm_panel *panel)
 	struct device *dev = &ctx->dsi->dev;
 	int ret;
 
+	dev_info(dev, "PS unprepare\n");
 	ret = a080ean01_off(ctx);
 	if (ret < 0)
 		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
 
+	dev_info(dev, "PS unprepare: reset->1 (assert)\n");
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 
 	return 0;
@@ -138,10 +176,15 @@ static int a080ean01_probe(struct mipi_dsi_device *dsi)
 	if (!ctx)
 		return -ENOMEM;
 
-	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+	/* ACTIVE_LOW gpio: GPIOD_OUT_LOW = logical 0 = physical HIGH =
+	 * reset deasserted. The generated GPIOD_OUT_HIGH asserted reset
+	 * at claim time (pinscope fire214: gpio25 low 12ms after probe)
+	 * and nothing ever deasserted it under the inherited pipe. */
+	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
 				     "Failed to get reset-gpios\n");
+	dev_info(dev, "PS probe: reset_gpio claimed out-low\n");
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
@@ -149,7 +192,8 @@ static int a080ean01_probe(struct mipi_dsi_device *dsi)
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_NO_EOT_PACKET |
-			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
+			  MIPI_DSI_CLOCK_NON_CONTINUOUS |
+			  MIPI_DSI_MODE_VIDEO_BURST;
 
 	drm_panel_init(&ctx->panel, dev, &a080ean01_panel_funcs,
 		       DRM_MODE_CONNECTOR_DSI);

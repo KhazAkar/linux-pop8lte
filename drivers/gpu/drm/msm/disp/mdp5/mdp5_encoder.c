@@ -7,8 +7,18 @@
 
 #include <drm/drm_crtc.h>
 #include <drm/drm_probe_helper.h>
+#include <linux/workqueue.h>
 
 #include "mdp5_kms.h"
+
+static struct mdp5_kms *late_dump_kms;
+
+static void mdp5_late_dump(struct work_struct *work)
+{
+	if (late_dump_kms)
+		mdp5_dump_inherited(late_dump_kms, "late");
+}
+static DECLARE_DELAYED_WORK(mdp5_late_work, mdp5_late_dump);
 
 static struct mdp5_kms *get_kms(struct drm_encoder *encoder)
 {
@@ -170,6 +180,15 @@ static void mdp5_vid_encoder_enable(struct drm_encoder *encoder)
 	mdp5_ctl_commit(ctl, pipeline, mdp_ctl_flush_mask_encoder(intf), true);
 
 	mdp5_ctl_set_encoder_state(ctl, pipeline, true);
+
+	/* settled state: intf sel + ctl_op + layers + timing engine all
+	 * armed - the point where lk and mainline configs are comparable */
+	if (msm_display_pipe_inherited()) {
+		mdp5_dump_inherited(mdp5_kms, "commit");
+		late_dump_kms = mdp5_kms;
+		schedule_delayed_work(&mdp5_late_work,
+				      msecs_to_jiffies(15000));
+	}
 
 	mdp5_encoder->enabled = true;
 }

@@ -17,6 +17,9 @@
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/spinlock.h>
+#include <linux/ktime.h>
+#include <linux/timer.h>
+#include <linux/workqueue.h>
 
 #include <video/mipi_display.h>
 
@@ -1077,6 +1080,163 @@ static void dsi_sw_reset(struct msm_dsi_host *msm_host)
 	}
 }
 
+/*
+ * pi144: one-shot dsi register dump for the inherited-pipe path.
+ * Called once before dsi_timing_setup clobbers lk2nd's config
+ * ("lk") and once after host_enable ("en").
+ */
+static void dsi_dump_inherited(struct msm_dsi_host *msm_host, const char *tag)
+{
+	static const struct { const char *n; u32 o; } regs[] = {
+		{ "CTRL",	 REG_DSI_CTRL },
+		{ "STATUS0",	 REG_DSI_STATUS0 },
+		{ "VID_CFG0",	 REG_DSI_VID_CFG0 },
+		{ "VID_CFG1",	 REG_DSI_VID_CFG1 },
+		{ "ACTIVE_H",	 REG_DSI_ACTIVE_H },
+		{ "ACTIVE_V",	 REG_DSI_ACTIVE_V },
+		{ "TOTAL",	 REG_DSI_TOTAL },
+		{ "A_HSYNC",	 REG_DSI_ACTIVE_HSYNC },
+		{ "AVSYNC_HPOS", REG_DSI_ACTIVE_VSYNC_HPOS },
+		{ "AVSYNC_VPOS", REG_DSI_ACTIVE_VSYNC_VPOS },
+		{ "TRIG",	 REG_DSI_TRIG_CTRL },
+		{ "LANESWAP",	 REG_DSI_LANE_SWAP_CTRL },
+		{ "CLK_CTRL",	 REG_DSI_CLK_CTRL },
+		{ "FIFO_ST",	 REG_DSI_FIFO_STATUS },
+		{ "CLK_ST",	 REG_DSI_CLK_STATUS },
+		{ "ACK_ERR",	 REG_DSI_ACK_ERR_STATUS },
+		{ "TMOUT_ST",	 REG_DSI_TIMEOUT_STATUS },
+		{ "DLN0_ERR",	 REG_DSI_DLN0_PHY_ERR },
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(regs); i++)
+		DRM_ERROR("inh:%s dsi %s %08x=%08x\n", tag, regs[i].n,
+			  regs[i].o, dsi_read(msm_host, regs[i].o));
+}
+
+/*
+ * Post-fade snapshots: the panel fades ~20-25s after enable even
+ * though CTRL space stays busy, so re-read every 6s for 8 rounds
+ * to catch the live transition, plus the PHY block (pll status +
+ * raw lane state at phys 0x1a98300/0x1a98500) which CTRL regs hide.
+ */
+static struct msm_dsi_host *late_dump_host;
+static int late_dump_round;
+static void dsi_late_dump(struct work_struct *work);
+static DECLARE_DELAYED_WORK(dsi_late_work, dsi_late_dump);
+
+/*
+ * Pinscope: 100Hz sampler on the display TLMM pins (bit0 = IN,
+ * bit1 = OUT per pin): gpio17=tps65640_en, gpio25=panel_reset,
+ * gpio120=lcd_power_en. Records each level transition with a
+ * boot-ms timestamp into a small buffer, prints it live, and
+ * dumps the whole table ~85s after start. Covers the 37-52s
+ * window where gpio25 was found already low (fire213).
+ */
+#define PINSCOPE_MAX	512
+static void __iomem *pinscope_tlmm;
+static u64 pinscope_buf[PINSCOPE_MAX];
+static int pinscope_n;
+static u8 pinscope_last = 0xff;
+static struct timer_list pinscope_timer;
+static void pinscope_dump(struct work_struct *work);
+static DECLARE_DELAYED_WORK(pinscope_dwork, pinscope_dump);
+
+static u32 pinscope_sample(void)
+{
+	static const int pins[] = { 17, 25, 120 };
+	u32 v = 0;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(pins); i++)
+		v |= (readl(pinscope_tlmm + pins[i] * 0x1000 + 4) & 3)
+		     << (i * 2);
+	return v;
+}
+
+static void pinscope_tick(struct timer_list *t)
+{
+	u64 ms = ktime_to_ms(ktime_get());
+	u32 v = pinscope_sample();
+
+	if (v != pinscope_last) {
+		if (pinscope_n < PINSCOPE_MAX)
+			pinscope_buf[pinscope_n++] = (ms << 8) | v;
+		pinscope_last = v;
+		printk("pinscope t=%llums 17:%d/%d 25:%d/%d 120:%d/%d\n",
+		       ms, v & 1, (v >> 1) & 1, (v >> 2) & 1,
+		       (v >> 3) & 1, (v >> 4) & 1, (v >> 5) & 1);
+	}
+	mod_timer(&pinscope_timer, jiffies + msecs_to_jiffies(10));
+}
+
+static void pinscope_dump(struct work_struct *work)
+{
+	int i;
+
+	del_timer_sync(&pinscope_timer);
+	pr_info("pinscope: %d transitions recorded\n", pinscope_n);
+	for (i = 0; i < pinscope_n; i++)
+		pr_info("pinscope t=%llums pins=%02x\n",
+			pinscope_buf[i] >> 8, (u32)(pinscope_buf[i] & 0xff));
+	iounmap(pinscope_tlmm);
+	pinscope_tlmm = NULL;
+}
+
+static void pinscope_start(void)
+{
+	if (pinscope_tlmm)
+		return;
+	pinscope_tlmm = ioremap(0x01000000, 0x100000);
+	if (!pinscope_tlmm)
+		return;
+	timer_setup(&pinscope_timer, pinscope_tick, 0);
+	mod_timer(&pinscope_timer, jiffies + 1);
+	schedule_delayed_work(&pinscope_dwork, msecs_to_jiffies(85000));
+}
+
+static void dsi_late_dump(struct work_struct *work)
+{
+	void __iomem *pll, *lane, *tlmm;
+	char tag[8];
+
+	if (!late_dump_host)
+		return;
+	snprintf(tag, sizeof(tag), "p%d", late_dump_round++);
+	dsi_dump_inherited(late_dump_host, tag);
+
+	/* TLMM GPIO_IN_OUTn = pin*0x1000 + 4: bit0 IN, bit1 OUT.
+	 * Track the display pins' electrical level each round to
+	 * catch who drives panel reset/enable low. */
+	tlmm = ioremap(0x01000000, 0x100000);
+	if (tlmm) {
+		DRM_ERROR("inh:%s gpio17=%08x gpio25=%08x gpio120=%08x\n",
+			  tag, readl(tlmm + 17 * 0x1000 + 4),
+			  readl(tlmm + 25 * 0x1000 + 4),
+			  readl(tlmm + 120 * 0x1000 + 4));
+		iounmap(tlmm);
+	}
+
+	pll = ioremap(0x01a98300, 0xd4);
+	if (pll) {
+		DRM_ERROR("inh:%s phy PLL_ST %08x=%08x\n", tag, 0xc0,
+			  readl(pll + 0xc0));
+		iounmap(pll);
+	}
+	lane = ioremap(0x01a98500, 0x280);
+	if (lane) {
+		DRM_ERROR("inh:%s phy LANE 0=%08x 40=%08x 80=%08x 100=%08x 180=%08x 200=%08x\n",
+			  tag, readl(lane), readl(lane + 0x40),
+			  readl(lane + 0x80), readl(lane + 0x100),
+			  readl(lane + 0x180), readl(lane + 0x200));
+		iounmap(lane);
+	}
+
+	if (late_dump_round < 8)
+		schedule_delayed_work(&dsi_late_work,
+				      msecs_to_jiffies(6000));
+}
+
 static void dsi_op_mode_config(struct msm_dsi_host *msm_host,
 					bool video_mode, bool enable)
 {
@@ -1885,6 +2045,7 @@ int msm_dsi_host_init(struct msm_dsi *msm_dsi)
 		return -ENOMEM;
 	}
 
+	pinscope_start();
 	msm_host->pdev = pdev;
 	msm_dsi->host = &msm_host->base;
 
@@ -2271,6 +2432,12 @@ void msm_dsi_host_reset_phy(struct mipi_dsi_host *host)
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
 
 	DBG("");
+
+	/* an inherited live pipe keeps the PHY trained by the
+	 * bootloader; a reset pulse tears the live lanes down */
+	if (msm_display_pipe_inherited())
+		return;
+
 	dsi_write(msm_host, REG_DSI_PHY_RESET, DSI_PHY_RESET_RESET);
 	/* Make sure fully reset */
 	wmb();
@@ -2335,6 +2502,11 @@ int msm_dsi_host_enable(struct mipi_dsi_host *host)
 	 * }
 	 */
 	msm_host->enabled = true;
+	if (msm_display_pipe_inherited()) {
+		dsi_dump_inherited(msm_host, "en");
+		late_dump_host = msm_host;
+		schedule_delayed_work(&dsi_late_work, msecs_to_jiffies(15000));
+	}
 	return 0;
 }
 
@@ -2342,6 +2514,7 @@ int msm_dsi_host_disable(struct mipi_dsi_host *host)
 {
 	struct msm_dsi_host *msm_host = to_msm_dsi_host(host);
 
+	DRM_ERROR("inh: host_disable\n");
 	msm_host->enabled = false;
 	dsi_op_mode_config(msm_host,
 		!!(msm_host->mode_flags & MIPI_DSI_MODE_VIDEO), false);
@@ -2407,6 +2580,10 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
 		goto fail_disable_reg;
 	}
 
+	if (msm_display_pipe_inherited())
+		dsi_dump_inherited(msm_host, "lk");
+
+	DRM_ERROR("inh: pinctrl->default\n");
 	ret = pinctrl_pm_select_default_state(&msm_host->pdev->dev);
 	if (ret) {
 		pr_err("%s: failed to set pinctrl default state, %d\n",
@@ -2447,6 +2624,7 @@ int msm_dsi_host_power_off(struct mipi_dsi_host *host)
 
 	dsi_ctrl_disable(msm_host);
 
+	DRM_ERROR("inh: pinctrl->sleep\n");
 	pinctrl_pm_select_sleep_state(&msm_host->pdev->dev);
 
 	cfg_hnd->ops->link_clk_disable(msm_host);

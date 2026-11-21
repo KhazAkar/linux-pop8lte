@@ -703,6 +703,67 @@ static int interface_init(struct mdp5_kms *mdp5_kms)
 	return 0;
 }
 
+/*
+ * pi144: one-shot register dump for the inherited-pipe path.  Called
+ * once at probe (captures lk2nd's live config) and once post-commit
+ * (captures ours) so the two can be diffed over UART.
+ */
+void mdp5_dump_inherited(struct mdp5_kms *mdp5_kms, const char *tag)
+{
+	static const char * const pnames[] = { "VIG0", "RGB0", "DMA0" };
+	static const enum mdp5_pipe pidx[] = { SSPP_VIG0, SSPP_RGB0, SSPP_DMA0 };
+	struct { const char *n; u32 o; } regs[] = {
+		{ "DISP_INTF_SEL",	REG_MDP5_DISP_INTF_SEL },
+		{ "CTL0_OP",		REG_MDP5_CTL_OP(0) },
+		{ "CTL0_FLUSH",		REG_MDP5_CTL_FLUSH(0) },
+		{ "CTL0_START",		REG_MDP5_CTL_START(0) },
+		{ "CTL0_LAYER0",	REG_MDP5_CTL_LAYER(0, 0) },
+		{ "CTL0_LAYER1",	REG_MDP5_CTL_LAYER(0, 1) },
+		{ "CTL0_LAYER2",	REG_MDP5_CTL_LAYER(0, 2) },
+		{ "LM0_OUT_SIZE",	REG_MDP5_LM_OUT_SIZE(0) },
+		{ "INTF1_TENG_EN",	REG_MDP5_INTF_TIMING_ENGINE_EN(1) },
+		{ "INTF1_CONFIG",	REG_MDP5_INTF_CONFIG(1) },
+		{ "INTF1_HSYNC",	REG_MDP5_INTF_HSYNC_CTL(1) },
+		{ "INTF1_VSYNC_F0",	REG_MDP5_INTF_VSYNC_PERIOD_F0(1) },
+		{ "INTF1_DHCTL",	REG_MDP5_INTF_DISPLAY_HCTL(1) },
+		{ "INTF1_PFORMAT",	REG_MDP5_INTF_PANEL_FORMAT(1) },
+		{ "INTF1_FL_COUNT",	REG_MDP5_INTF_FRAME_LINE_COUNT_EN(1) },
+		{ "INTF1_FETCH_START",	0x6a970 },
+		{ "QOS_REMAP_C0",	0x02e0 },
+		{ "QOS_REMAP_C1",	0x02e4 },
+		{ "VID_UFLOW_CTL",	0x03e0 },
+		{ "UPPER_NEW_ROI",	0x02ec },
+		{ "LOWER_NEW_ROI",	0x04f8 },
+		{ "SMP_ALLOC_W0",	REG_MDP5_SMP_ALLOC_W_REG(0) },
+		{ "SMP_ALLOC_W1",	REG_MDP5_SMP_ALLOC_W_REG(1) },
+		{ "SMP_ALLOC_R0",	REG_MDP5_SMP_ALLOC_R_REG(0) },
+		{ "SMP_ALLOC_R1",	REG_MDP5_SMP_ALLOC_R_REG(1) },
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(regs); i++)
+		DRM_ERROR("inh:%s %s %08x=%08x\n", tag, regs[i].n,
+			  regs[i].o, mdp5_read(mdp5_kms, regs[i].o));
+
+	for (i = 0; i < ARRAY_SIZE(pidx); i++) {
+		enum mdp5_pipe p = pidx[i];
+
+		DRM_ERROR("inh:%s %s src=%08x stride=%08x fmt=%08x "
+			  "unpack=%08x op=%08x img=%08x srcxy=%08x "
+			  "outxy=%08x out=%08x fetch=%08x\n", tag, pnames[i],
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_SRC0_ADDR(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_SRC_STRIDE_A(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_SRC_FORMAT(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_SRC_UNPACK(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_SRC_OP_MODE(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_SRC_IMG_SIZE(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_SRC_XY(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_OUT_XY(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_OUT_SIZE(p)),
+			  mdp5_read(mdp5_kms, REG_MDP5_PIPE_FETCH_CONFIG(p)));
+	}
+}
+
 static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 {
 	struct msm_drm_private *priv = dev->dev_private;
@@ -783,6 +844,12 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	if (ret)
 		goto fail;
 
+	/* all init paths run above are object constructors; the live
+	 * pipeline registers remain lk2nd's until the first commit,
+	 * so this snapshot still reads the inherited configuration */
+	if (msm_display_pipe_inherited())
+		mdp5_dump_inherited(mdp5_kms, "lk");
+
 	return 0;
 fail:
 	mdp5_destroy(mdp5_kms);
@@ -809,11 +876,8 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
 		return 0;
 	}
 
-	/* an inherited live pipe is already fed; re-voting re-arbitrates
-	 * the RPM NoC under a running scanout */
-	if (msm_display_pipe_inherited())
-		return 0;
-
+	/* inherited or not, the MDP fetch engine needs bandwidth votes;
+	 * skipping them starves INTF1 and it underruns (fire200) */
 	icc_set_bw(path0, 0, MBps_to_icc(6400));
 
 	if (!IS_ERR_OR_NULL(path1))

@@ -40,7 +40,12 @@
 	 * 0xFFFFF, so xo_board 19.2 MHz would fail probe). */
 	watchdog: watchdog@b017000 {
 		compatible = "qcom,kpss-wdt";
-		reg = <0x0b017000 0x40>;
+		/* root is #address-cells/#size-cells = 2; the single-cell
+		 * <0x0b017000 0x40> form parsed as addr 0xb01700000000040
+		 * size 0 -> devm_ioremap_resource failed -> probe -ENOMEM
+		 * and the running WDT never got adopted/petted (fire215/216
+		 * ~2min silent freeze = unparked bite). */
+		reg = <0x0 0x0b017000 0x0 0x40>;
 		clocks = <&sleep_clk>;
 		status = "okay";
 	};
@@ -299,6 +304,12 @@
 	pm8916_l17: l17 {
 		regulator-min-microvolt = <2850000>;
 		regulator-max-microvolt = <2850000>;
+		/* Vendor keeps l17 on permanently: it feeds the panel AVDD
+		 * plus accel/light/touch vdd, none of whose drivers claim
+		 * it. Without this the apps vote drops at init_complete and
+		 * the rail collapses when the RPM enters its sleep state
+		 * (~40-60s) - the panel fades while the DSI stream runs. */
+		regulator-always-on;
 	};
 };
 
@@ -385,18 +396,47 @@
 		bias-pull-up;
 	};
 
+	/* Vendor pop8lte overlay (android_kernel_alcatel_msm8916):
+	 * gpio25 = panel reset, gpio120 = lcd_power_en (main panel
+	 * power switch), gpio17 = tps65640_power_en (external display
+	 * bias IC generating AVDD/VGH/VGL). Vendor drives 120 high
+	 * before reset, 17 high after init + 170ms bias ramp before
+	 * display_on. QC-reference gpio97/98 are commented out in the
+	 * vendor overlay - not wired on this device. */
 	mdss_default: mdss-default-state {
-		pins = "gpio25";
-		function = "gpio";
-		drive-strength = <8>;
-		bias-disable;
+		reset-pins {
+			pins = "gpio25";
+			function = "gpio";
+			drive-strength = <8>;
+			bias-disable;
+			output-high;
+		};
+
+		power-pins {
+			pins = "gpio120", "gpio17";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
 	};
 
 	mdss_sleep: mdss-sleep-state {
-		pins = "gpio25";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-pull-down;
+		reset-pins {
+			pins = "gpio25";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+			output-low;
+		};
+
+		power-pins {
+			pins = "gpio120", "gpio17";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-pull-down;
+			output-low;
+		};
 	};
 
 	sdc2_cd_default: sdc2-cd-default-state {

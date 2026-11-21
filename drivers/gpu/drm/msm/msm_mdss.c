@@ -285,20 +285,18 @@ static int msm_mdss_enable(struct msm_mdss *msm_mdss)
 	 * the interconnect is enabled (non-zero bandwidth). Let's make sure
 	 * that the interconnects are at least at a minimum amount.
 	 */
-	/* an inherited live pipe is already fed; re-voting re-arbitrates
-	 * the RPM NoC under a running scanout */
-	if (!msm_display_pipe_inherited()) {
-		for (i = 0; i < msm_mdss->num_mdp_paths; i++)
-			icc_set_bw(msm_mdss->mdp_path[i], 0,
-				   Bps_to_icc(MIN_IB_BW));
+	/* the MDP fetch needs bandwidth even on an inherited pipe;
+	 * skipping votes starves INTF1 -> underrun (fire200) */
+	for (i = 0; i < msm_mdss->num_mdp_paths; i++)
+		icc_set_bw(msm_mdss->mdp_path[i], 0,
+			   Bps_to_icc(MIN_IB_BW));
 
-		if (msm_mdss->mdss_data && msm_mdss->mdss_data->reg_bus_bw)
-			icc_set_bw(msm_mdss->reg_bus_path, 0,
-				   msm_mdss->mdss_data->reg_bus_bw);
-		else
-			icc_set_bw(msm_mdss->reg_bus_path, 0,
-				   DEFAULT_REG_BW);
-	}
+	if (msm_mdss->mdss_data && msm_mdss->mdss_data->reg_bus_bw)
+		icc_set_bw(msm_mdss->reg_bus_path, 0,
+			   msm_mdss->mdss_data->reg_bus_bw);
+	else
+		icc_set_bw(msm_mdss->reg_bus_path, 0,
+			   DEFAULT_REG_BW);
 
 	ret = clk_bulk_prepare_enable(msm_mdss->num_clocks, msm_mdss->clocks);
 	if (ret) {
@@ -354,13 +352,11 @@ static int msm_mdss_disable(struct msm_mdss *msm_mdss)
 
 	clk_bulk_disable_unprepare(msm_mdss->num_clocks, msm_mdss->clocks);
 
-	if (!msm_display_pipe_inherited()) {
-		for (i = 0; i < msm_mdss->num_mdp_paths; i++)
-			icc_set_bw(msm_mdss->mdp_path[i], 0, 0);
+	for (i = 0; i < msm_mdss->num_mdp_paths; i++)
+		icc_set_bw(msm_mdss->mdp_path[i], 0, 0);
 
-		if (msm_mdss->reg_bus_path)
-			icc_set_bw(msm_mdss->reg_bus_path, 0, 0);
-	}
+	if (msm_mdss->reg_bus_path)
+		icc_set_bw(msm_mdss->reg_bus_path, 0, 0);
 
 	return 0;
 }
