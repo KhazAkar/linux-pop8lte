@@ -337,10 +337,22 @@ static void __exception_irq_entry gic_handle_irq(struct pt_regs *regs)
 	u32 irqstat, irqnr;
 	struct gic_chip_data *gic = &gic_data[0];
 	void __iomem *cpu_base = gic_data_cpu_base(gic);
+	int first = 1;
 
 	do {
 		irqstat = readl_relaxed(cpu_base + GIC_CPU_INTACK);
 		irqnr = irqstat & GICC_IAR_INT_ID_MASK;
+
+		/* T3: first-read vs drain-terminator split. */
+		if (unlikely(first)) {
+			first = 0;
+			if (irqnr < 1020)
+				bootmark_irq_first_real++;
+			else
+				bootmark_irq_first_spur++;
+			bootmark_clean(&bootmark_irq_first_real);
+			bootmark_clean(&bootmark_irq_first_spur);
+		}
 
 		/* BISECT 2026-11-19: name the storming INTID (fire49/50: first
 		 * IRQ after local_irq_enable never returned; if this loop spins
@@ -358,7 +370,11 @@ static void __exception_irq_entry gic_handle_irq(struct pt_regs *regs)
 		/* BISECT 2026-11-21: real-IRQ ring (fire158/159: ~half of all
 		 * IAR reads were 0x3fe/0x3ff spurious and the wq heartbeat died
 		 * ~0.45 s before the timer wheel - IRQ starvation signature).
-		 * Log real deliveries only so the tail names the storm line. */
+		 * Log real deliveries only so the tail names the storm line.
+		 * T3: first-read vs drain-terminator split - the handler drains
+		 * IAR until the 1023 terminator, so ~1 spurious read per real
+		 * IRQ is NORMAL. Count entries whose FIRST read was real vs
+		 * spurious; only first-read spurious storms are evidence. */
 		{
 			u32 slot = bootmark_irq_real_cnt++ & 31;
 
