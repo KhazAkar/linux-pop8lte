@@ -728,6 +728,14 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
 
+	/* pi121: run ONLY the get_sync -> mdss resume -> clk_bulk, then
+	 * bail. Isolates {disarm writes, icc_get, claims, PM, clk_bulk}
+	 * from everything downstream (hw_rev read, modeset, INTR_EN). */
+	pm_runtime_get_sync(&pdev->dev);
+	DRM_DEV_ERROR(&pdev->dev, "pi121: clk_bulk ran, bailing\n");
+	ret = -ENODEV;
+	goto fail;
+
 	read_mdp_hw_revision(mdp5_kms, &major, &minor);
 
 	mdp5_kms->cfg = mdp5_cfg_init(mdp5_kms, major, minor);
