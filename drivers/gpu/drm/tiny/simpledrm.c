@@ -1022,6 +1022,29 @@ static struct drm_driver simpledrm_driver = {
  * Platform driver
  */
 
+/* pop8lte +18s wedge sub-conviction knobs (fires 188-198 convicted
+ * drm_aperture_remove_framebuffers; the cascade is sysfb_unregister
+ * -> platform_device_unregister -> simpledrm_remove -> drm_dev_unplug
+ * -> fb0 drop -> fbcon dummy). noop_remove isolates the unregister
+ * machinery from the unplug cascade; the unplug trigger fires
+ * drm_dev_unplug on demand to test removal-after-msm-fb ordering. */
+static struct drm_device *simpledrm_last_dev;
+static bool simpledrm_noop_remove;
+module_param_named(noop_remove, simpledrm_noop_remove, bool, 0444);
+
+static int simpledrm_unplug_set(const char *val, const struct kernel_param *kp)
+{
+	if (!simpledrm_last_dev)
+		return -ENODEV;
+	dev_info(simpledrm_last_dev->dev, "PS manual unplug\n");
+	drm_dev_unplug(simpledrm_last_dev);
+	return 0;
+}
+static const struct kernel_param_ops simpledrm_unplug_ops = {
+	.set = simpledrm_unplug_set,
+};
+module_param_cb(unplug, &simpledrm_unplug_ops, NULL, 0200);
+
 static int simpledrm_probe(struct platform_device *pdev)
 {
 	struct simpledrm_device *sdev;
@@ -1044,6 +1067,8 @@ static int simpledrm_probe(struct platform_device *pdev)
 
 	drm_fbdev_shmem_setup(dev, color_mode);
 
+	simpledrm_last_dev = dev;
+
 	return 0;
 }
 
@@ -1051,6 +1076,13 @@ static void simpledrm_remove(struct platform_device *pdev)
 {
 	struct simpledrm_device *sdev = platform_get_drvdata(pdev);
 	struct drm_device *dev = &sdev->dev;
+
+	/* sub-conviction for the pop8lte +18s wedge: skip drm_dev_unplug
+	 * so platform_device_unregister runs but fb0 stays registered */
+	if (simpledrm_noop_remove) {
+		dev_info(&pdev->dev, "PS noop_remove: keeping drm dev\n");
+		return;
+	}
 
 	drm_dev_unplug(dev);
 }

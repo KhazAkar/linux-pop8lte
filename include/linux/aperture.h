@@ -16,6 +16,8 @@ int devm_aperture_acquire_for_platform_device(struct platform_device *pdev,
 int aperture_remove_conflicting_devices(resource_size_t base, resource_size_t size,
 					const char *name);
 
+void aperture_detach_devices(resource_size_t base, resource_size_t size);
+
 int __aperture_remove_legacy_vga_devices(struct pci_dev *pdev);
 
 int aperture_remove_conflicting_pci_devices(struct pci_dev *pdev, const char *name);
@@ -41,6 +43,10 @@ static inline int __aperture_remove_legacy_vga_devices(struct pci_dev *pdev)
 static inline int aperture_remove_conflicting_pci_devices(struct pci_dev *pdev, const char *name)
 {
 	return 0;
+}
+
+static inline void aperture_detach_devices(resource_size_t base, resource_size_t size)
+{
 }
 #endif
 

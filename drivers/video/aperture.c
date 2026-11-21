@@ -244,7 +244,7 @@ int devm_aperture_acquire_for_platform_device(struct platform_device *pdev,
 }
 EXPORT_SYMBOL(devm_aperture_acquire_for_platform_device);
 
-static void aperture_detach_devices(resource_size_t base, resource_size_t size)
+void aperture_detach_devices(resource_size_t base, resource_size_t size)
 {
 	resource_size_t end = base + size;
 	struct list_head *pos, *n;
@@ -269,6 +269,7 @@ static void aperture_detach_devices(resource_size_t base, resource_size_t size)
 
 	mutex_unlock(&apertures_lock);
 }
+EXPORT_SYMBOL(aperture_detach_devices);
 
 /**
  * aperture_remove_conflicting_devices - remove devices in the given range

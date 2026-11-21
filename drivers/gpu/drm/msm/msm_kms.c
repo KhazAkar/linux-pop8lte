@@ -9,6 +9,9 @@
 #include <linux/sched/mm.h>
 #include <uapi/linux/sched/types.h>
 
+#include <linux/aperture.h>
+#include <linux/sysfb.h>
+
 #include <drm/drm_aperture.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_mode_config.h>
@@ -19,6 +22,23 @@
 #include "msm_gem.h"
 #include "msm_kms.h"
 #include "msm_mmu.h"
+
+/*
+ * aperture_mode - sub-conviction selector for the +18s wedge (fires
+ * 188-198 convicted drm_aperture_remove_framebuffers on the inherited
+ * live pipeline). Passed via insmod from /proc/cmdline apmode=N:
+ *   0: skip removal entirely (current inherited behaviour)
+ *   1: sysfb_disable() only - unregisters the sysfb platform dev,
+ *      which runs simpledrm_remove -> drm_dev_unplug -> fb0 drop
+ *   2: aperture_detach_devices() only - detaches aperture owners
+ *      without the sysfb side (device unregister still runs)
+ *   3: full drm_aperture_remove_framebuffers() - upstream behaviour
+ * Pair with simpledrm.noop_remove=1 to isolate platform-device
+ * unregister from the drm_dev_unplug cascade.
+ */
+static int aperture_mode;
+module_param(aperture_mode, int, 0444);
+MODULE_PARM_DESC(aperture_mode, "inherited-pipe aperture removal mode (0-3)");
 
 static const struct drm_mode_config_funcs mode_config_funcs = {
 	.fb_create = msm_framebuffer_create,
@@ -239,8 +259,15 @@ int msm_drm_kms_init(struct device *dev, const struct drm_driver *drv)
 	/* the fw fb could be anywhere in memory - on an inherited live
 	 * pipeline the simpledrm fb IS the live scanout; unregistering
 	 * it wedges the box ~10s later (fire194 died, fire195 lived). */
-	if (!msm_display_pipe_inherited())
+	if (!msm_display_pipe_inherited()) {
 		ret = drm_aperture_remove_framebuffers(drv);
+	} else {
+		DRM_DEV_INFO(dev, "inh: aperture_mode=%d\n", aperture_mode);
+		if (aperture_mode & 1)
+			sysfb_disable(NULL);
+		if (aperture_mode & 2)
+			aperture_detach_devices(0, (resource_size_t)-1);
+	}
 
 	ret = priv->kms_init(ddev);
 	if (ret) {
