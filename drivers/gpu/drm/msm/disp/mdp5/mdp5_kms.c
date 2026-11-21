@@ -732,7 +732,7 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	 * ahb was pre-enabled with NOC_HANDSHAKE_FSM_EN=0 - single-bit
 	 * delta vs fire175's dead run. */
 	pm_runtime_get_sync(&pdev->dev);
-	DRM_DEV_ERROR(&pdev->dev, "pi125: ahb fsm-bypassed + full bulk, bailing\n");
+	DRM_DEV_ERROR(&pdev->dev, "pi126: ahb fsm-bypassed + full bulk, bailing\n");
 	ret = -ENODEV;
 	goto fail;
 
@@ -850,10 +850,26 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	 * wedge. Dies -> the ahb clock output itself is lethal. */
 	{
 		void __iomem *gcc = ioremap(0x184d000, 0x1000);
+		void __iomem *noc = ioremap(0x1826000, 0x2000);
 		if (gcc) {
+			u32 v;
 			writel_relaxed(0x00000001, gcc + 0x7c);
-			DRM_DEV_ERROR(&pdev->dev, "pi125: ahb forced on, FSM_EN=0\n");
+			udelay(50);
+			v = readl_relaxed(gcc + 0x7c);
+			DRM_DEV_ERROR(&pdev->dev,
+				"pi126: ahb forced on FSM_EN=0; cbcr=%08x fsm=%u off=%u\n",
+				v, (v >> 28) & 7, (v >> 31) & 1);
+			udelay(200);
+			v = readl_relaxed(gcc + 0x7c);
+			DRM_DEV_ERROR(&pdev->dev, "pi126: cbcr @250us=%08x\n", v);
 			iounmap(gcc);
+		}
+		if (noc) {
+			DRM_DEV_ERROR(&pdev->dev,
+				"pi126: snoc cmd=%08x cfg=%08x pcnoc cmd=%08x cfg=%08x\n",
+				readl_relaxed(noc + 0x4), readl_relaxed(noc + 0x8),
+				readl_relaxed(noc + 0x1000), readl_relaxed(noc + 0x1004));
+			iounmap(noc);
 		}
 	}
 
