@@ -378,9 +378,13 @@ static int msm_mdss_reset(struct device *dev)
 	struct reset_control *reset;
 
 	reset = reset_control_get_optional_exclusive(dev, NULL);
-	dev_err(dev, "pi124: mdss reset acquire: %s\n",
+	dev_err(dev, "pi128: mdss reset acquire: %s (pulse SKIPPED - keep lk2nd socket live)\n",
 		!reset ? "NULL (no-op)" :
 		IS_ERR(reset) ? "ERR" : "OK");
+	if (reset && !IS_ERR(reset)) {
+		reset_control_put(reset);
+		return 0;
+	}
 	if (!reset) {
 		/* Optional reset not specified */
 		return 0;

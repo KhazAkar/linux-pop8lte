@@ -728,9 +728,14 @@ static int mdp5_init(struct platform_device *pdev, struct drm_device *dev)
 	pm_runtime_enable(&pdev->dev);
 	mdp5_kms->rpm_enabled = true;
 
-	/* pi125: same cell as pi121 (preamble + full clk_bulk, bail) except
-	 * ahb was pre-enabled with NOC_HANDSHAKE_FSM_EN=0 - single-bit
-	 * delta vs fire175's dead run. */
+	/* pi129: bail BEFORE pm_runtime_get_sync - the last unexonerated
+	 * HW touch in the pi113->pi128 window is the genpd/RPM power op.
+	 * Survives -> get_sync/genpd/RPM vote is the killer. Dies -> the
+	 * trigger is the pure bind preamble (attach ops/ioremaps). */
+	DRM_DEV_ERROR(&pdev->dev, "pi129: bail before get_sync - no HW power op\n");
+	ret = -ENODEV;
+	goto fail;
+
 	pm_runtime_get_sync(&pdev->dev);
 	DRM_DEV_ERROR(&pdev->dev, "pi127: ahb fsm-bypassed + full bulk, bailing\n");
 	ret = -ENODEV;
@@ -842,34 +847,26 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	if (IS_ERR(mdp5_kms->mmio))
 		return PTR_ERR(mdp5_kms->mmio);
 
-	/* pi125: enable GCC_MDSS_AHB with NOC_HANDSHAKE_FSM_EN=0 BEFORE the
-	 * disarm - mdss reset now clears lk2nd residue, so the window is
-	 * dead without ahb. Write 0x1 = CLK_ENABLE with FSM bypassed
-	 * (software gate, same class as AXI/VSYNC reset defaults).
-	 * Survives -> the parked SlaveReady/SocketConnect handshake was the
-	 * wedge. Dies -> the ahb clock output itself is lethal. */
+	/* pi128: BCR reset SKIPPED in msm_mdss_reset - lk2nd's socket stays
+	 * live+connected (fire185: pipeline streams until the ~36s bind).
+	 * No forced write either - reads only; clk_bulk's RMW on an
+	 * already-enabled branch is a no-op. Survives -> the reset's
+	 * socket-drop was the wedge precursor (missing step = re-secure
+	 * after power events, i.e. real restore_sec_cfg). Dies -> even
+	 * a live socket + enable kills. */
 	{
 		void __iomem *gcc = ioremap(0x184d000, 0x1000);
 		void __iomem *noc = ioremap(0x1826000, 0x2000);
 		if (gcc) {
-			u32 v;
 			DRM_DEV_ERROR(&pdev->dev,
-				"pi127: pre-enable bcr=%08x gdscr=%08x\n",
-				readl_relaxed(gcc + 0x74), readl_relaxed(gcc + 0x78));
-			writel_relaxed(0x00000001, gcc + 0x7c);
-			udelay(50);
-			v = readl_relaxed(gcc + 0x7c);
-			DRM_DEV_ERROR(&pdev->dev,
-				"pi127: ahb forced on FSM_EN=0; cbcr=%08x fsm=%u off=%u\n",
-				v, (v >> 28) & 7, (v >> 31) & 1);
-			udelay(200);
-			v = readl_relaxed(gcc + 0x7c);
-			DRM_DEV_ERROR(&pdev->dev, "pi127: cbcr @250us=%08x\n", v);
+				"pi128: pre-enable bcr=%08x gdscr=%08x cbcr=%08x\n",
+				readl_relaxed(gcc + 0x74), readl_relaxed(gcc + 0x78),
+				readl_relaxed(gcc + 0x7c));
 			iounmap(gcc);
 		}
 		if (noc) {
 			DRM_DEV_ERROR(&pdev->dev,
-				"pi127: snoc cmd=%08x cfg=%08x pcnoc cmd=%08x cfg=%08x\n",
+				"pi128: snoc cmd=%08x cfg=%08x pcnoc cmd=%08x cfg=%08x\n",
 				readl_relaxed(noc + 0x4), readl_relaxed(noc + 0x8),
 				readl_relaxed(noc + 0x1000), readl_relaxed(noc + 0x1004));
 			iounmap(noc);
@@ -884,20 +881,11 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	 * Still dies -> clk/icc ops wedge the fabric by themselves.
 	 * Survives -> an armed fetch is a required half of the trigger.
 	 */
-	/* pi120: raw writel - mdp5_write's enable_count WARN storm costs
-	 * ~10s of UART at 115200 baud and eats the survival window */
-	for (i = 0; i < 5; i++) {			/* ctl0..4 @ 0x1000+0x200 */
-		for (j = 0; j < 5; j++)
-			writel_relaxed(0, mdp5_kms->mmio + 0x1000 + i*0x200 + j*4);
-		writel_relaxed(0, mdp5_kms->mmio + 0x1000 + i*0x200 + 0x24);
-		for (j = 0; j < 6; j++)
-			writel_relaxed(0, mdp5_kms->mmio + 0x1000 + i*0x200 + 0x40 + j*4);
-		writel_relaxed(1, mdp5_kms->mmio + 0x1000 + i*0x200 + 0x1c); /* CTL_START */
-	}
-	writel_relaxed(0, mdp5_kms->mmio + 0x6a800);		/* INTF1 TIMING_ENGINE_EN */
-	writel_relaxed(0x3, mdp5_kms->mmio + 0x6a800 + 0xa8);	/* FRAME_LINE_COUNT_EN */
-	mdelay(20);
-	DRM_DEV_ERROR(&pdev->dev, "pi112: lk2nd pipeline disarmed pre-icc\n");
+	/* pi128: disarm SKIPPED - pipeline stays live end-to-end (reset
+	 * skipped too). Touching a live fetch mid-stream could itself be
+	 * the wedge - this cell leaves everything lk2nd armed untouched. */
+	DRM_DEV_ERROR(&pdev->dev, "pi128: disarm skipped - pipeline left live\n");
+	(void)i; (void)j;
 
 	ret = mdp5_setup_interconnect(pdev);
 	if (ret)
