@@ -236,7 +236,12 @@ static int mdp5_disable(struct mdp5_kms *mdp5_kms)
 	mdp5_kms->enable_count--;
 	WARN_ON(mdp5_kms->enable_count < 0);
 
-	/* pi117: symmetric - no clk disables either, keep lk2nd state */
+	clk_disable_unprepare(mdp5_kms->tbu_rt_clk);
+	clk_disable_unprepare(mdp5_kms->tbu_clk);
+	clk_disable_unprepare(mdp5_kms->ahb_clk);
+	clk_disable_unprepare(mdp5_kms->axi_clk);
+	clk_disable_unprepare(mdp5_kms->core_clk);
+	clk_disable_unprepare(mdp5_kms->lut_clk);
 
 	return 0;
 }
@@ -247,9 +252,12 @@ static int mdp5_enable(struct mdp5_kms *mdp5_kms)
 
 	mdp5_kms->enable_count++;
 
-	/* pi117: no mdp clock enables - last unexcluded hw ops in the
-	 * get_sync->runtime_resume path; lk2nd's clocks keep regs alive. */
-	DRM_DEV_ERROR(mdp5_kms->dev->dev, "pi117: mdp clk enables skipped\n");
+	clk_prepare_enable(mdp5_kms->ahb_clk);
+	clk_prepare_enable(mdp5_kms->axi_clk);
+	clk_prepare_enable(mdp5_kms->core_clk);
+	clk_prepare_enable(mdp5_kms->lut_clk);
+	clk_prepare_enable(mdp5_kms->tbu_clk);
+	clk_prepare_enable(mdp5_kms->tbu_rt_clk);
 
 	return 0;
 }
@@ -825,17 +833,6 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 	mdp5_kms->mmio = msm_ioremap(pdev, "mdp_phys");
 	if (IS_ERR(mdp5_kms->mmio))
 		return PTR_ERR(mdp5_kms->mmio);
-
-	/* pi118: minimal register-access cell - ioremap + one read + one
-	 * write to the mdp window, then bail before icc/clk/pm/disarm.
-	 * Every dead run touched this window; no survivor did. If this
-	 * dies, the trigger is the bus access itself - fabric/xPU level. */
-	{
-		u32 v = readl_relaxed(mdp5_kms->mmio + 0x0); /* MDP HW_REV */
-		writel_relaxed(v, mdp5_kms->mmio + 0x0);
-		DRM_DEV_ERROR(&pdev->dev, "pi118: mdp window r/w = %08x\n", v);
-	}
-	return -ENODEV;
 
 	/* pi112: disarm the inherited lk2nd fetch path BEFORE the kernel's
 	 * first icc/clk ops (setup_interconnect votes, core_clk set_rate,
