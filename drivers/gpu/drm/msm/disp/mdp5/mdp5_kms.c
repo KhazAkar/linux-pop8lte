@@ -544,13 +544,6 @@ static int mdp5_kms_init(struct drm_device *dev)
 
 	pm_runtime_put_sync(&pdev->dev);
 
-	/* pi112: bail before modeset - the test cell is "all icc/clk/PM ops
-	 * exercised with the fetch path disarmed". Re-arming the fetch via
-	 * a real modeset is the follow-up variable. */
-	DRM_DEV_ERROR(&pdev->dev, "pi112: bail before modeset\n");
-	ret = -ENODEV;
-	goto fail;
-
 	ret = modeset_init(mdp5_kms);
 	if (ret) {
 		DRM_DEV_ERROR(&pdev->dev, "modeset_init failed: %d\n", ret);
@@ -807,12 +800,11 @@ static int mdp5_setup_interconnect(struct platform_device *pdev)
 		return 0;
 	}
 
-	icc_set_bw(path0, 0, MBps_to_icc(6400));
-
-	if (!IS_ERR_OR_NULL(path1))
-		icc_set_bw(path1, 0, MBps_to_icc(6400));
-	if (!IS_ERR_OR_NULL(path_rot))
-		icc_set_bw(path_rot, 0, MBps_to_icc(6400));
+	/* pi114: skip ALL icc votes - RPM NoC re-arbitration is the remaining
+	 * never-excluded fabric-wide op. Full path otherwise (modeset runs);
+	 * if the box survives, the icc/RPM re-arb is the wedge. */
+	DRM_DEV_ERROR(&pdev->dev, "pi114: icc votes skipped\n");
+	(void)path0; (void)path1; (void)path_rot;
 
 	return 0;
 }
@@ -826,15 +818,6 @@ static int mdp5_dev_probe(struct platform_device *pdev)
 
 	if (!msm_disp_drv_should_bind(&pdev->dev, false))
 		return -ENODEV;
-
-	/* pi113: noprobe - bail before ioremap/icc/clk-claims/component work.
-	 * The whole mdp path (all enable-path ops) never executes; dsi host,
-	 * panel and the mdss wrapper still bind. Survives -> trigger is in
-	 * mdp's own ops, bisect downward. Dies -> display is exonerated as a
-	 * whole and the killer is a ~47s landmine with no mdp dependency.
-	 */
-	DRM_DEV_ERROR(&pdev->dev, "pi113: noprobe bail\n");
-	return -ENODEV;
 
 	mdp5_kms = devm_kzalloc(&pdev->dev, sizeof(*mdp5_kms), GFP_KERNEL);
 	if (!mdp5_kms)
