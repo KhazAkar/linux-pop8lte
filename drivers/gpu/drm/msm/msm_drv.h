@@ -299,18 +299,28 @@ struct drm_framebuffer * msm_alloc_stolen_fb(struct drm_device *dev,
  */
 extern int msm_inh_dump;
 extern int msm_inh_dark;
+/* msm_pipe_inherited: -1 = not yet read, 0/1 = cached DT result.
+ * msm_display_pipe_disinherit() clears it: once the inherited pipe
+ * has been torn down, every inherited-skip must disengage so the
+ * next modeset runs the full upstream cold init. */
+extern int msm_pipe_inherited;
+void msm_display_pipe_disinherit(void);
 static inline bool msm_display_pipe_inherited(void)
 {
 	struct device_node *np;
-	bool ret = false;
 
+	if (msm_pipe_inherited >= 0)
+		return msm_pipe_inherited > 0;
+
+	msm_pipe_inherited = 0;
 	for_each_compatible_node(np, NULL, "qcom,mdss") {
-		ret = of_property_read_bool(np, "qcom,display-pipe-inherited");
-		if (ret)
+		if (of_property_read_bool(np, "qcom,display-pipe-inherited")) {
+			msm_pipe_inherited = 1;
 			break;
+		}
 	}
 	of_node_put(np);
-	return ret;
+	return msm_pipe_inherited > 0;
 }
 
 #ifdef CONFIG_DRM_FBDEV_EMULATION

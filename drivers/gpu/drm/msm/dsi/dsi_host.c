@@ -1310,15 +1310,27 @@ static void dsi_darken(struct work_struct *work)
 		return;
 	DRM_ERROR("inh: dark lvl=%d engine stop\n", msm_inh_dark);
 	msm_dsi_host_disable(&dark_host->base);
-	if (msm_inh_dark >= 2) {
+	if (msm_inh_dark == 2) {
+		/* full link teardown: registers die with the host,
+		 * no relight possible afterwards. */
 		cancel_delayed_work_sync(&dsi_late_work);
 		cancel_delayed_work_sync(&pinscope_dwork);
 		msm_dsi_host_disable_irq(&dark_host->base);
 		msm_dsi_host_power_off(&dark_host->base);
-		DRM_ERROR("inh: dark lvl=%d link powered off\n", msm_inh_dark);
+		DRM_ERROR("inh: dark lvl=2 link powered off\n");
 		return;
 	}
-	/* level 1: link still clocked, registers readable */
+	if (msm_inh_dark >= 3) {
+		/* disinherit BEFORE the real chain runs its own
+		 * disable: every inherited-skip disengages so bridge
+		 * disable/enable get the full upstream cold init.
+		 * The host stays powered so the chain's own
+		 * power_off still touches live registers. */
+		msm_display_pipe_disinherit();
+		DRM_ERROR("inh: dark lvl=%d inherited flag cleared\n",
+			  msm_inh_dark);
+	}
+	/* link still clocked at levels 1 and 3+, registers readable */
 	dsi_dump_inherited(dark_host, "dk");
 	dsi_dump_pipe_state(dark_host, "dk");
 	DRM_ERROR("inh: dark lvl=%d done\n", msm_inh_dark);

@@ -71,10 +71,22 @@ static int a080ean01_off(struct a080ean01 *ctx)
 	return dsi_ctx.accum_err;
 }
 
+/* a080ean01.inherited: -1 = read DT property, 0/1 = forced.
+ * The panel .ko cannot see msm.ko's msm_pipe_inherited flag
+ * (separate module, loaded first); a writable param lets the
+ * relight experiment drop the panel off the inherited path
+ * without breaking module boundaries. */
+static int a080ean01_inh = -1;
+module_param_named(inherited, a080ean01_inh, int, 0644);
+MODULE_PARM_DESC(inherited, "display-pipe-inherited override (-1=DT,0=off,1=on)");
+
 static bool a080ean01_inherited(void)
 {
 	struct device_node *np;
 	bool ret = false;
+
+	if (a080ean01_inh >= 0)
+		return a080ean01_inh > 0;
 
 	for_each_compatible_node(np, NULL, "qcom,mdss") {
 		ret = of_property_read_bool(np, "qcom,display-pipe-inherited");

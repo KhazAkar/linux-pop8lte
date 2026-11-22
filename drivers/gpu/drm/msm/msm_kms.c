@@ -50,10 +50,17 @@ MODULE_PARM_DESC(inh_dump, "inherited-pipe diagnostic dumps + pinscope (0=off)")
 /* msm.inh_dark=N: at ~+25s past dsi host enable, tear down the
  * inherited DSI link to prove going dark is survivable (stage-1
  * of un-inheriting the display pipe). 1 = engine stop only,
- * 2 = + irq mask + host power_off (ctrl/pins/clks/regs). */
+ * 2 = + irq mask + host power_off (dead regs, no relight),
+ * 3 = engine stop + disinherit flag clear (host stays powered;
+ * pair with userspace fb blank/unblank for a cold relight). */
 int msm_inh_dark;
 module_param_named(inh_dark, msm_inh_dark, int, 0444);
-MODULE_PARM_DESC(inh_dark, "inherited-pipe go-dark level (0=off,1=engine,2=link)");
+MODULE_PARM_DESC(inh_dark, "inherited-pipe go-dark level (0=off,1=engine,2=link,3=disinherit)");
+int msm_pipe_inherited = -1;
+void msm_display_pipe_disinherit(void)
+{
+	msm_pipe_inherited = 0;
+}
 
 static const struct drm_mode_config_funcs mode_config_funcs = {
 	.fb_create = msm_framebuffer_create,
