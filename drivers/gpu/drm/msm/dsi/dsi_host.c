@@ -1114,6 +1114,65 @@ static void dsi_dump_inherited(struct msm_dsi_host *msm_host, const char *tag)
 			  regs[i].o, dsi_read(msm_host, regs[i].o));
 }
 
+/* stage-0 cold-modeset inventory: capture lk2nd's full PLL/PHY/reg
+ * programming and the link-clock rates once, so a cold init can
+ * reproduce or deliberately diverge from them. Raw range dumps;
+ * decode offline against dsi_phy_28nm.xml.h. One-shot - the
+ * repeated late_dump rounds keep the compact live-error set. */
+static void dsi_dump_pipe_state(struct msm_dsi_host *msm_host,
+				const char *tag)
+{
+	void __iomem *b;
+	u32 o;
+
+	/* RCG rates via the clk framework - no mmsscc remap needed */
+	DRM_ERROR("inh:%s clk byte=%lu pixel=%lu byte_intf=%lu esc=%lu\n",
+		  tag,
+		  msm_host->byte_clk ? clk_get_rate(msm_host->byte_clk) : 0UL,
+		  msm_host->pixel_clk ? clk_get_rate(msm_host->pixel_clk) : 0UL,
+		  msm_host->byte_intf_clk ?
+			  clk_get_rate(msm_host->byte_intf_clk) : 0UL,
+		  msm_host->esc_clk ? clk_get_rate(msm_host->esc_clk) : 0UL);
+
+	b = ioremap(0x01a98300, 0xd4);		/* dsi_pll */
+	if (b) {
+		for (o = 0; o < 0xa0; o += 0x20)
+			DRM_ERROR("inh:%s pll %03x: %08x %08x %08x %08x "
+				  "%08x %08x %08x %08x\n", tag, o,
+				  readl(b + o + 0x00), readl(b + o + 0x04),
+				  readl(b + o + 0x08), readl(b + o + 0x0c),
+				  readl(b + o + 0x10), readl(b + o + 0x14),
+				  readl(b + o + 0x18), readl(b + o + 0x1c));
+		DRM_ERROR("inh:%s pll 0c0: %08x %08x %08x %08x %08x\n",
+			  tag, readl(b + 0xc0), readl(b + 0xc4),
+			  readl(b + 0xc8), readl(b + 0xcc),
+			  readl(b + 0xd0));
+		iounmap(b);
+	}
+
+	b = ioremap(0x1a98500, 0x280);		/* dsi_phy: lanes, ck lane,
+						 * timing, ctrl, strength */
+	if (b) {
+		for (o = 0; o < 0x280; o += 0x20)
+			DRM_ERROR("inh:%s phy %03x: %08x %08x %08x %08x "
+				  "%08x %08x %08x %08x\n", tag, o,
+				  readl(b + o + 0x00), readl(b + o + 0x04),
+				  readl(b + o + 0x08), readl(b + o + 0x0c),
+				  readl(b + o + 0x10), readl(b + o + 0x14),
+				  readl(b + o + 0x18), readl(b + o + 0x1c));
+		iounmap(b);
+	}
+
+	b = ioremap(0x1a98780, 0x30);		/* dsi_phy_regulator */
+	if (b) {
+		DRM_ERROR("inh:%s rgl %08x %08x %08x %08x %08x %08x %08x\n",
+			  tag, readl(b + 0x00), readl(b + 0x04),
+			  readl(b + 0x08), readl(b + 0x0c), readl(b + 0x10),
+			  readl(b + 0x14), readl(b + 0x18));
+		iounmap(b);
+	}
+}
+
 /*
  * Post-fade snapshots: the panel fades ~20-25s after enable even
  * though CTRL space stays busy, so re-read every 6s for 8 rounds
@@ -1124,6 +1183,9 @@ static struct msm_dsi_host *late_dump_host;
 static int late_dump_round;
 static void dsi_late_dump(struct work_struct *work);
 static DECLARE_DELAYED_WORK(dsi_late_work, dsi_late_dump);
+static struct msm_dsi_host *dark_host;
+static void dsi_darken(struct work_struct *work);
+static DECLARE_DELAYED_WORK(dsi_dark_work, dsi_darken);
 
 /*
  * Pinscope: 100Hz sampler on the display TLMM pins (bit0 = IN,
@@ -1235,6 +1297,31 @@ static void dsi_late_dump(struct work_struct *work)
 	if (late_dump_round < 8)
 		schedule_delayed_work(&dsi_late_work,
 				      msecs_to_jiffies(6000));
+}
+
+/* stage-1 go-dark bisect on the inherited pipe: run upstream's own
+ * teardown entry points (disable -> irq mask -> power_off) instead of
+ * raw register pokes, so the ladder exercises exactly what a real
+ * modeset will invoke. Cancel the dump works first - once the host
+ * is powered off, ioremap reads of unclocked dsi blocks hang the bus. */
+static void dsi_darken(struct work_struct *work)
+{
+	if (!dark_host)
+		return;
+	DRM_ERROR("inh: dark lvl=%d engine stop\n", msm_inh_dark);
+	msm_dsi_host_disable(&dark_host->base);
+	if (msm_inh_dark >= 2) {
+		cancel_delayed_work_sync(&dsi_late_work);
+		cancel_delayed_work_sync(&pinscope_dwork);
+		msm_dsi_host_disable_irq(&dark_host->base);
+		msm_dsi_host_power_off(&dark_host->base);
+		DRM_ERROR("inh: dark lvl=%d link powered off\n", msm_inh_dark);
+		return;
+	}
+	/* level 1: link still clocked, registers readable */
+	dsi_dump_inherited(dark_host, "dk");
+	dsi_dump_pipe_state(dark_host, "dk");
+	DRM_ERROR("inh: dark lvl=%d done\n", msm_inh_dark);
 }
 
 static void dsi_op_mode_config(struct msm_dsi_host *msm_host,
@@ -2505,8 +2592,13 @@ int msm_dsi_host_enable(struct mipi_dsi_host *host)
 	msm_host->enabled = true;
 	if (msm_display_pipe_inherited() && msm_inh_dump) {
 		dsi_dump_inherited(msm_host, "en");
+		dsi_dump_pipe_state(msm_host, "en");
 		late_dump_host = msm_host;
 		schedule_delayed_work(&dsi_late_work, msecs_to_jiffies(15000));
+	}
+	if (msm_display_pipe_inherited() && msm_inh_dark) {
+		dark_host = msm_host;
+		schedule_delayed_work(&dsi_dark_work, msecs_to_jiffies(25000));
 	}
 	return 0;
 }
@@ -2582,8 +2674,10 @@ int msm_dsi_host_power_on(struct mipi_dsi_host *host,
 		goto fail_disable_reg;
 	}
 
-	if (msm_display_pipe_inherited() && msm_inh_dump)
+	if (msm_display_pipe_inherited() && msm_inh_dump) {
 		dsi_dump_inherited(msm_host, "lk");
+		dsi_dump_pipe_state(msm_host, "lk");
+	}
 
 	if (msm_inh_dump)
 		DRM_ERROR("inh: pinctrl->default\n");

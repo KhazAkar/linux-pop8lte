@@ -47,6 +47,13 @@ MODULE_PARM_DESC(aperture_mode, "inherited-pipe aperture removal mode (0-3)");
 int msm_inh_dump;
 module_param_named(inh_dump, msm_inh_dump, int, 0444);
 MODULE_PARM_DESC(inh_dump, "inherited-pipe diagnostic dumps + pinscope (0=off)");
+/* msm.inh_dark=N: at ~+25s past dsi host enable, tear down the
+ * inherited DSI link to prove going dark is survivable (stage-1
+ * of un-inheriting the display pipe). 1 = engine stop only,
+ * 2 = + irq mask + host power_off (ctrl/pins/clks/regs). */
+int msm_inh_dark;
+module_param_named(inh_dark, msm_inh_dark, int, 0444);
+MODULE_PARM_DESC(inh_dark, "inherited-pipe go-dark level (0=off,1=engine,2=link)");
 
 static const struct drm_mode_config_funcs mode_config_funcs = {
 	.fb_create = msm_framebuffer_create,
