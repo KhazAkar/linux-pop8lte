@@ -27,6 +27,26 @@
 		 * kernel secondary never comes online). nokaslr stays OUT:
 		 * CONFIG_RANDOMIZE_BASE=y, KASLR live (fire73+). */
 		bootargs = "console=tty0 console=ttyMSM0,115200 earlycon lk2nd.pass-simplefb lk2nd.pass-ramoops panic=1";
+
+		/* Pre-authored cont-splash node: lk2nd finds it by compatible and
+		 * merges reg/geometry/status (lk2nd/display/simplefb.c). Listing
+		 * the live display clocks + MDSS GDSC makes simpledrm claim them
+		 * at probe, so clk_disable_unused/genpd keep the lk2nd pipe
+		 * alive until msm_drm binds - replaces clk_ignore_unused and
+		 * pd_ignore_unused (fire285/286 verdicts). */
+		framebuffer0: framebuffer {
+			compatible = "simple-framebuffer";
+			status = "disabled";
+
+			power-domains = <&gcc MDSS_GDSC>;
+			clocks = <&gcc GCC_MDSS_AHB_CLK>,
+				 <&gcc GCC_MDSS_AXI_CLK>,
+				 <&gcc GCC_MDSS_MDP_CLK>,
+				 <&gcc GCC_MDSS_VSYNC_CLK>,
+				 <&gcc GCC_MDSS_BYTE0_CLK>,
+				 <&gcc GCC_MDSS_PCLK0_CLK>,
+				 <&gcc GCC_MDSS_ESC0_CLK>;
+		};
 	};
 
 	/* fire82: KPSS watchdog node (msm8916.dtsi has none, so qcom-wdt never
