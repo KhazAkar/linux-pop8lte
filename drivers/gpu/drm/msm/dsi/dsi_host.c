@@ -358,27 +358,31 @@ int dsi_link_clk_set_rate_6g(struct msm_dsi_host *msm_host)
 	DBG("Set clk rates: pclk=%lu, byteclk=%lu",
 	    msm_host->pixel_clk_rate, msm_host->byte_clk_rate);
 
-	/* an inherited live pipe already has the link clocks rated by the
-	 * bootloader; clk_rcg2_configure on a RUNNING clock can't finish
-	 * its update handshake ("rcg didn't update") and leaves the link
-	 * erroring (status=6 DLN0_PHY|FIFO storm - fire196). */
-	if (msm_display_pipe_inherited())
-		return 0;
-
-	ret = dev_pm_opp_set_rate(&msm_host->pdev->dev,
-				  msm_host->byte_clk_rate);
-	if (ret) {
-		pr_err("%s: dev_pm_opp_set_rate failed %d\n", __func__, ret);
-		return ret;
+	/* on an inherited live pipe the RCG is already running at the
+	 * bootloader's rate; clk_rcg2_configure on a RUNNING clock can't
+	 * finish its update handshake ("rcg didn't update") and leaves
+	 * the link erroring (status=6 DLN0_PHY|FIFO storm - fire196).
+	 * Skip the write only when the running rate already matches
+	 * (within 1kHz); a genuine mismatch still gets re-rated. */
+	if (abs(clk_get_rate(msm_host->byte_clk) - msm_host->byte_clk_rate) > 1000) {
+		ret = dev_pm_opp_set_rate(&msm_host->pdev->dev,
+					  msm_host->byte_clk_rate);
+		if (ret) {
+			pr_err("%s: dev_pm_opp_set_rate failed %d\n", __func__, ret);
+			return ret;
+		}
 	}
 
-	ret = clk_set_rate(msm_host->pixel_clk, msm_host->pixel_clk_rate);
-	if (ret) {
-		pr_err("%s: Failed to set rate pixel clk, %d\n", __func__, ret);
-		return ret;
+	if (abs(clk_get_rate(msm_host->pixel_clk) - msm_host->pixel_clk_rate) > 1000) {
+		ret = clk_set_rate(msm_host->pixel_clk, msm_host->pixel_clk_rate);
+		if (ret) {
+			pr_err("%s: Failed to set rate pixel clk, %d\n", __func__, ret);
+			return ret;
+		}
 	}
 
-	if (msm_host->byte_intf_clk) {
+	if (msm_host->byte_intf_clk &&
+	    abs(clk_get_rate(msm_host->byte_intf_clk) - msm_host->byte_intf_clk_rate) > 1000) {
 		ret = clk_set_rate(msm_host->byte_intf_clk, msm_host->byte_intf_clk_rate);
 		if (ret) {
 			pr_err("%s: Failed to set rate byte intf clk, %d\n",
