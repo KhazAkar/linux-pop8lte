@@ -96,6 +96,8 @@ static bool pll_28nm_poll_for_ready(struct dsi_pll_28nm *pll_28nm,
 	return pll_locked;
 }
 
+static int dsi_pll_28nm_clk_is_enabled(struct clk_hw *hw);
+
 static void pll_28nm_software_reset(struct dsi_pll_28nm *pll_28nm)
 {
 	void __iomem *base = pll_28nm->phy->pll_base;
@@ -127,6 +129,12 @@ static int dsi_pll_28nm_clk_set_rate(struct clk_hw *hw, unsigned long rate,
 	int i;
 
 	VERB("rate=%lu, parent's=%lu", rate, parent_rate);
+
+	/* a running PLL is already locked at lk2nd's rate; rewriting
+	 * SDM/filter regs mid-stream kills the link. Adopt the live
+	 * rate instead of reprogramming. */
+	if (dsi_pll_28nm_clk_is_enabled(hw))
+		return 0;
 
 	/* Force postdiv2 to be div-4 */
 	writel(3, base + REG_DSI_28nm_PHY_PLL_POSTDIV2_CFG);
