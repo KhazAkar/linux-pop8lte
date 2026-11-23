@@ -63,6 +63,41 @@ extern volatile u32 *bootmark_out_set;
 extern volatile u32 *bootmark_out_clr;
 void bootmark_bb(u32 id);
 
+/* iommu-attach ablation marks (lode/architecture/iommu-handoff-path.md
+ * M2-M5): value slots for the SMMU ctx-bank attach chain, written from
+ * qcom_iommu.c then cleaned so they reach DRAM before a WDT reset. The
+ * readback pair is the NS-ownership verdict (ttbr0_r != ttbr0_w means
+ * the ctx bank is still secure-owned -> attach routes real traffic to a
+ * secure ctx -> the pi84 reset). */
+extern volatile u32 bootmark_iommu_seq;		/* stage code */
+extern volatile u32 bootmark_iommu_sid;		/* fwspec->ids[i] (ctx sid) */
+extern volatile u32 bootmark_iommu_asid;	/* ctx->asid */
+extern volatile u32 bootmark_iommu_sec_id;	/* qcom_iommu->sec_id */
+extern volatile u32 bootmark_iommu_scm_ret;	/* restore_sec_cfg ret */
+extern volatile u64 bootmark_iommu_ttbr0_w;	/* TTBR0 written */
+extern volatile u64 bootmark_iommu_ttbr0_r;	/* TTBR0 readback */
+extern volatile u32 bootmark_iommu_sctlr_w;	/* SCTLR written */
+extern volatile u32 bootmark_iommu_sctlr_r;	/* SCTLR readback */
+extern volatile u32 bootmark_iommu_verdict;	/* 0?,1 ns,2 sec,3 fault */
+
+/* initcall-window wedge marks (PLAN-2026-11-22-001 P1): the ~5.6s
+ * do_initcalls race resets mid-initcall with no last line. Recording fn
+ * before each call names the blocking initcall postmortem (driver,
+ * watchdog or CPU path - nm vmlinux resolves the VA). _ret stays the
+ * INFLIGHT sentinel while fn runs; a real return value means it
+ * finished and the wedge is later. */
+extern volatile u64 bootmark_initcall_fn;	/* initcall fn VA in flight */
+extern volatile u32 bootmark_initcall_ret;	/* ret, or INFLIGHT sentinel */
+extern volatile u32 bootmark_initcall_cnt;	/* initcalls entered */
+extern volatile u32 bootmark_initcall_phase;	/* where in the call it died */
+#define BOOTMARK_INITCALL_INFLIGHT	0xdeadbeef
+/* bootmark_initcall_phase: sdhci_drv_init (fire191) was trivial yet
+ * INFLIGHT, so death lands in the trace/printk window. Split it:
+ * 1=in trace_start(printk)  2=in fn()  3=in trace_finish(printk). */
+#define BM_IC_TRACE_START	1
+#define BM_IC_FN		2
+#define BM_IC_TRACE_FINISH	3
+
 static inline void bootmark_clean(volatile void *addr)
 {
 	/* fire52: marks past 0xC5 were lost across the WDT bite while later

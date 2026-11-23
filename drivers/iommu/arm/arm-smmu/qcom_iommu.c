@@ -32,6 +32,15 @@
 
 #include "arm-smmu.h"
 
+#include <asm/bootmark.h>
+
+/* iommu-attach ablation marks (lode/architecture/iommu-handoff-path.md
+ * M2-M5): record the ctx-bank attach values + readback verdict into
+ * bootmark_iommu_* globals so the dependency chain is observable
+ * post-fire. Non-invasive: writes/cleans only, readback guarded by a
+ * seq mark so a fault-at-read still yields "died at M4". */
+#define IOMMU_MARK(g, v)	do { g = (v); bootmark_clean(&g); } while (0)
+
 #define SMMU_INTR_SEL_NS     0x2000
 
 enum qcom_iommu_clk {
@@ -223,6 +232,7 @@ static int qcom_iommu_init_domain(struct iommu_domain *domain,
 	struct io_pgtable_cfg pgtbl_cfg;
 	int i, ret = 0;
 	u32 reg;
+	u64 ttbr0, ttbr0_rb;	/* M4: TTBR0 write + readback verdict */
 
 	mutex_lock(&qcom_domain->init_mutex);
 	if (qcom_domain->iommu)
@@ -254,8 +264,16 @@ static int qcom_iommu_init_domain(struct iommu_domain *domain,
 	for (i = 0; i < fwspec->num_ids; i++) {
 		struct qcom_iommu_ctx *ctx = to_ctx(qcom_domain, fwspec->ids[i]);
 
+		/* M2/M3-pre: which ctx + sec we are about to attach */
+		IOMMU_MARK(bootmark_iommu_seq, 1);
+		IOMMU_MARK(bootmark_iommu_sid, fwspec->ids[i]);
+		IOMMU_MARK(bootmark_iommu_asid, ctx->asid);
+		IOMMU_MARK(bootmark_iommu_sec_id, qcom_iommu->sec_id);
+
 		if (!ctx->secure_init) {
+			IOMMU_MARK(bootmark_iommu_seq, 2);	/* in SCM call */
 			ret = qcom_scm_restore_sec_cfg(qcom_iommu->sec_id, ctx->asid);
+			IOMMU_MARK(bootmark_iommu_scm_ret, ret);	/* M3 */
 			if (ret) {
 				dev_err(qcom_iommu->dev, "secure init failed: %d\n", ret);
 				goto out_clear_iommu;
@@ -277,10 +295,18 @@ static int qcom_iommu_init_domain(struct iommu_domain *domain,
 		iommu_writel(ctx, ARM_SMMU_CB_FSR, ARM_SMMU_CB_FSR_FAULT);
 
 		/* TTBRs */
-		iommu_writeq(ctx, ARM_SMMU_CB_TTBR0,
-				pgtbl_cfg.arm_lpae_s1_cfg.ttbr |
-				FIELD_PREP(ARM_SMMU_TTBRn_ASID, ctx->asid));
+		ttbr0 = pgtbl_cfg.arm_lpae_s1_cfg.ttbr |
+			FIELD_PREP(ARM_SMMU_TTBRn_ASID, ctx->asid);
+		iommu_writeq(ctx, ARM_SMMU_CB_TTBR0, ttbr0);
 		iommu_writeq(ctx, ARM_SMMU_CB_TTBR1, 0);
+		/* M4: readback verdict - if the ctx bank is still secure-owned
+		 * the write drops and ttbr0_rb != ttbr0. seq=3 marks that we
+		 * reached the read so a fault here still convicts ownership. */
+		IOMMU_MARK(bootmark_iommu_ttbr0_w, ttbr0);
+		IOMMU_MARK(bootmark_iommu_seq, 3);
+		ttbr0_rb = iommu_readq(ctx, ARM_SMMU_CB_TTBR0);
+		IOMMU_MARK(bootmark_iommu_ttbr0_r, ttbr0_rb);
+		IOMMU_MARK(bootmark_iommu_seq, 4);
 
 		/* TCR */
 		iommu_writel(ctx, ARM_SMMU_CB_TCR2,
@@ -304,6 +330,20 @@ static int qcom_iommu_init_domain(struct iommu_domain *domain,
 			reg |= ARM_SMMU_SCTLR_E;
 
 		iommu_writel(ctx, ARM_SMMU_CB_SCTLR, reg);
+		/* M5: translation enabled -> real traffic routes. readback +
+		 * verdict: 1 ns-owned, 2 secure-owned (writes dropped). */
+		IOMMU_MARK(bootmark_iommu_sctlr_w, reg);
+		IOMMU_MARK(bootmark_iommu_seq, 5);
+		IOMMU_MARK(bootmark_iommu_sctlr_r,
+			   iommu_readl(ctx, ARM_SMMU_CB_SCTLR));
+		IOMMU_MARK(bootmark_iommu_verdict,
+			   (ttbr0_rb == ttbr0) ? 1 : 2);
+		dev_info(qcom_iommu->dev,
+			 "inh-iommu: sid=%u asid=%u sec_id=%u scm=%d ttbr0_w=%llx r=%llx sctlr_w=%x r=%x verdict=%u\n",
+			 fwspec->ids[i], ctx->asid, qcom_iommu->sec_id,
+			 bootmark_iommu_scm_ret, ttbr0, ttbr0_rb, reg,
+			 bootmark_iommu_sctlr_r, bootmark_iommu_verdict);
+		IOMMU_MARK(bootmark_iommu_seq, 6);
 
 		ctx->domain = domain;
 	}
@@ -369,6 +409,15 @@ static int qcom_iommu_attach_dev(struct iommu_domain *domain, struct device *dev
 	if (!qcom_iommu) {
 		dev_err(dev, "cannot attach to IOMMU, is it on the same bus?\n");
 		return -ENXIO;
+	}
+
+	/* M2: attach entered - seq=0, sid=first ctx bank id for this dev */
+	IOMMU_MARK(bootmark_iommu_seq, 0);
+	{
+		struct iommu_fwspec *fwspec = dev_iommu_fwspec_get(dev);
+
+		IOMMU_MARK(bootmark_iommu_sid,
+			   (fwspec && fwspec->num_ids) ? fwspec->ids[0] : 0xffff);
 	}
 
 	/* Ensure that the domain is finalized */

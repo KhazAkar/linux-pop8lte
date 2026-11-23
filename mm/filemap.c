@@ -150,6 +150,16 @@ static void page_cache_delete(struct address_space *mapping,
 	xas_store(&xas, shadow);
 	xas_init_marks(&xas);
 
+	{
+		static atomic_t idx0_pcd = ATOMIC_INIT(0);
+
+		if (folio->index == 0 && shmem_mapping(mapping) &&
+		    atomic_inc_return(&idx0_pcd) < 24) {
+			pr_info("SHMEM-IDX0 cache_delete folio=%px shadow=%px map=%px\n",
+				folio, shadow, mapping);
+			dump_stack();
+		}
+	}
 	folio->mapping = NULL;
 	/* Leave page->index set: truncation lookup relies upon it */
 	mapping->nrpages -= nr;
@@ -308,6 +318,15 @@ static void page_cache_delete_batch(struct address_space *mapping,
 		 * possible because we're holding the PageLock.
 		 */
 		if (folio != fbatch->folios[i]) {
+			static atomic_t idx0_skip = ATOMIC_INIT(0);
+
+			if (shmem_mapping(mapping) && folio->index == 0 &&
+			    atomic_inc_return(&idx0_skip) < 24) {
+				pr_info("SHMEM-IDX0 batch_skip folio=%px expected=%px bidx=%lu\n",
+					folio, fbatch->folios[i],
+					fbatch->folios[i]->index);
+				dump_stack();
+			}
 			VM_BUG_ON_FOLIO(folio->index >
 					fbatch->folios[i]->index, folio);
 			continue;
@@ -315,6 +334,16 @@ static void page_cache_delete_batch(struct address_space *mapping,
 
 		WARN_ON_ONCE(!folio_test_locked(folio));
 
+		{
+			static atomic_t idx0_bdel = ATOMIC_INIT(0);
+
+			if (shmem_mapping(mapping) && folio->index == 0 &&
+			    atomic_inc_return(&idx0_bdel) < 24) {
+				pr_info("SHMEM-IDX0 batch_del folio=%px map=%px\n",
+					folio, mapping);
+				dump_stack();
+			}
+		}
 		folio->mapping = NULL;
 		/* Leave folio->index set: truncation lookup relies on it */
 
@@ -831,6 +860,16 @@ void replace_page_cache_folio(struct folio *old, struct folio *new)
 	xas_lock_irq(&xas);
 	xas_store(&xas, new);
 
+	{
+		static atomic_t idx0_repl = ATOMIC_INIT(0);
+
+		if (new->index == 0 && shmem_mapping(mapping) &&
+		    atomic_inc_return(&idx0_repl) < 24) {
+			pr_info("SHMEM-IDX0 replace old=%px new=%px map=%px\n",
+				old, new, mapping);
+			dump_stack();
+		}
+	}
 	old->mapping = NULL;
 	/* hugetlb pages do not participate in page cache accounting. */
 	if (!folio_test_hugetlb(old))
@@ -918,6 +957,16 @@ noinline int __filemap_add_folio(struct address_space *mapping,
 			goto unlock;
 
 		mapping->nrpages += nr;
+		{
+			static atomic_t idx0_fadd = ATOMIC_INIT(0);
+
+			if (index == 0 && shmem_mapping(mapping) &&
+			    atomic_inc_return(&idx0_fadd) < 24) {
+				pr_info("SHMEM-IDX0 filemap_add folio=%px map=%px\n",
+					folio, mapping);
+				dump_stack();
+			}
+		}
 
 		/* hugetlb pages do not participate in page cache accounting */
 		if (!huge) {
@@ -951,6 +1000,16 @@ unlock:
 	trace_mm_filemap_add_to_page_cache(folio);
 	return 0;
 error:
+	{
+		static atomic_t idx0_faerr = ATOMIC_INIT(0);
+
+		if (index == 0 && shmem_mapping(mapping) &&
+		    atomic_inc_return(&idx0_faerr) < 24) {
+			pr_info("SHMEM-IDX0 filemap_add-ERR folio=%px err=%d map=%px\n",
+				folio, xas_error(&xas), mapping);
+			dump_stack();
+		}
+	}
 	folio->mapping = NULL;
 	/* Leave page->index set: truncation relies upon it */
 	folio_put_refs(folio, nr);

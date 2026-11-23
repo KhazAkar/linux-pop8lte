@@ -60,6 +60,22 @@ volatile u32 *bootmark_tlmm_cfg;
 volatile u32 *bootmark_tlmm_inout;
 volatile u32 *bootmark_out_set;
 volatile u32 *bootmark_out_clr;
+/* iommu-attach ablation marks (iommu-handoff-path.md M2-M5) */
+volatile u32 bootmark_iommu_seq;
+volatile u32 bootmark_iommu_sid;
+volatile u32 bootmark_iommu_asid;
+volatile u32 bootmark_iommu_sec_id;
+volatile u32 bootmark_iommu_scm_ret;
+volatile u64 bootmark_iommu_ttbr0_w;
+volatile u64 bootmark_iommu_ttbr0_r;
+volatile u32 bootmark_iommu_sctlr_w;
+volatile u32 bootmark_iommu_sctlr_r;
+volatile u32 bootmark_iommu_verdict;
+/* initcall-window wedge marks (PLAN-2026-11-22-001 P1) */
+volatile u64 bootmark_initcall_fn;
+volatile u32 bootmark_initcall_ret;
+volatile u32 bootmark_initcall_cnt;
+volatile u32 bootmark_initcall_phase;
 
 /* bootmark_bb: bit-bang "Mxx" on gpio4 as 115200 8N1 (DSLogic ch2 line).
  * Bit time = 167 CNTPCT_EL0 ticks @19.2MHz. Same wiring as el3rt's

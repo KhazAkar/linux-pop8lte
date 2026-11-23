@@ -1318,9 +1318,30 @@ int __init_or_module do_one_initcall(initcall_t fn)
 	if (initcall_blacklisted(fn))
 		return -EPERM;
 
+	/* BISECT: initcall-pointer mark (PLAN-2026-11-22-001 P1). Record fn
+	 * + INFLIGHT before the call so the ~5.6s wedge postmortem names the
+	 * blocking initcall (nm vmlinux resolves the VA). */
+	bootmark_initcall_fn = (u64)(unsigned long)fn;
+	bootmark_initcall_ret = BOOTMARK_INITCALL_INFLIGHT;
+	bootmark_initcall_cnt++;
+	bootmark_clean(&bootmark_initcall_fn);
+	bootmark_clean(&bootmark_initcall_ret);
+	bootmark_clean(&bootmark_initcall_cnt);
+
+	bootmark_initcall_phase = BM_IC_TRACE_START;
+	bootmark_clean(&bootmark_initcall_phase);
 	do_trace_initcall_start(fn);
+	bootmark_initcall_phase = BM_IC_FN;
+	bootmark_clean(&bootmark_initcall_phase);
 	ret = fn();
+	bootmark_initcall_phase = BM_IC_TRACE_FINISH;
+	bootmark_clean(&bootmark_initcall_phase);
 	do_trace_initcall_finish(fn, ret);
+
+	bootmark_initcall_ret = (u32)ret;
+	bootmark_initcall_phase = 0;
+	bootmark_clean(&bootmark_initcall_ret);
+	bootmark_clean(&bootmark_initcall_phase);
 
 	msgbuf[0] = 0;
 

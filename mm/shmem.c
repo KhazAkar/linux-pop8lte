@@ -818,11 +818,27 @@ static int shmem_add_to_page_cache(struct folio *folio,
 		__lruvec_stat_mod_folio(folio, NR_FILE_PAGES, nr);
 		__lruvec_stat_mod_folio(folio, NR_SHMEM, nr);
 		mapping->nrpages += nr;
+		{
+			static atomic_t idx0_hits = ATOMIC_INIT(0);
+
+			if (index == 0 && atomic_inc_return(&idx0_hits) < 24) {
+				pr_info("SHMEM-IDX0 add2pc folio=%px expected=%px map=%px\n",
+					folio, expected, mapping);
+				dump_stack();
+			}
+		}
 unlock:
 		xas_unlock_irq(&xas);
 	} while (xas_nomem(&xas, gfp));
 
 	if (xas_error(&xas)) {
+		static atomic_t idx0_errs = ATOMIC_INIT(0);
+
+		if (index == 0 && atomic_inc_return(&idx0_errs) < 24) {
+			pr_info("SHMEM-IDX0 add2pc-ERR folio=%px expected=%px err=%d\n",
+				folio, expected, xas_error(&xas));
+			dump_stack();
+		}
 		folio->mapping = NULL;
 		folio_ref_sub(folio, nr);
 		return xas_error(&xas);
@@ -842,6 +858,15 @@ static void shmem_delete_from_page_cache(struct folio *folio, void *radswap)
 
 	xa_lock_irq(&mapping->i_pages);
 	error = shmem_replace_entry(mapping, folio->index, folio, radswap);
+	{
+		static atomic_t idx0_del = ATOMIC_INIT(0);
+
+		if (folio->index == 0 && atomic_inc_return(&idx0_del) < 24) {
+			pr_info("SHMEM-IDX0 del2pc folio=%px radswap=%px err=%d map=%px\n",
+				folio, radswap, error, mapping);
+			dump_stack();
+		}
+	}
 	folio->mapping = NULL;
 	mapping->nrpages -= nr;
 	__lruvec_stat_mod_folio(folio, NR_FILE_PAGES, -nr);
@@ -1079,6 +1104,8 @@ whole_folios:
 			if (index == start || end != -1)
 				break;
 			/* But if truncating, restart to make sure all gone */
+			pr_info_ratelimited("SHMEM-UNDO restart start=%lu index=%lu nrpages=%lu\n",
+				start, index, mapping->nrpages);
 			index = start;
 			continue;
 		}
@@ -1092,6 +1119,8 @@ whole_folios:
 					continue;
 				swaps_freed = shmem_free_swap(mapping, indices[i], folio);
 				if (!swaps_freed) {
+					pr_info_ratelimited("SHMEM-UNDO value-entry stuck idx=%lu entry=%px\n",
+						indices[i], folio);
 					/* Swap was replaced by page: retry */
 					index = indices[i];
 					break;
@@ -1104,6 +1133,16 @@ whole_folios:
 
 			if (!unfalloc || !folio_test_uptodate(folio)) {
 				if (folio_mapping(folio) != mapping) {
+					pr_info_ratelimited("SHMEM-UNDO foreign folio idx=%lu folio=%px pfn=%lx ref=%d flags=%lx mapping=%px head=%px findex=%lu ino=%lu nrpages=%lu lru=%px\n",
+						indices[i], folio,
+						folio_pfn(folio),
+						folio_ref_count(folio),
+						folio->flags, folio->mapping,
+						compound_head(&folio->page),
+						folio->index,
+						mapping->host->i_ino,
+						mapping->nrpages,
+						folio->lru.next);
 					/* Page was replaced by swap: retry */
 					folio_unlock(folio);
 					index = indices[i];
@@ -1129,6 +1168,12 @@ whole_folios:
 						break;
 					}
 				}
+				if (folio_mapping(folio) == mapping)
+					pr_info_ratelimited("SHMEM-UNDO unremovable idx=%lu folio=%p ref=%d mapcount=%d flags=%lx\n",
+						indices[i], folio,
+						folio_ref_count(folio),
+						folio_mapcount(folio),
+						folio->flags);
 			}
 			folio_unlock(folio);
 		}
