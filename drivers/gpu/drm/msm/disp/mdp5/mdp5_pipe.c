@@ -53,6 +53,14 @@ int mdp5_pipe_assign(struct drm_atomic_state *s, struct drm_plane *plane,
 				plane->type != DRM_PLANE_TYPE_CURSOR)
 			continue;
 
+		/* don't assign a DMA pipe to the primary plane: lk2nd's
+		 * proven path feeds scanout through RGB0; DMA pipes are
+		 * for async/rotator work (fire203 showed DMA0 stealing
+		 * the primary fetch on the inherited path). */
+		if ((cur->pipe == SSPP_DMA0 || cur->pipe == SSPP_DMA1) &&
+				plane->type == DRM_PLANE_TYPE_PRIMARY)
+			continue;
+
 		/* possible candidate, take the one with the
 		 * fewest unneeded caps bits set:
 		 */
