@@ -299,6 +299,9 @@ struct drm_framebuffer * msm_alloc_stolen_fb(struct drm_device *dev,
  */
 extern int msm_inh_dump;
 extern int msm_inh_dark;
+extern int msm_inh_tpg;
+extern int msm_inh_lnfix;
+extern int msm_inh_regseq;
 /* msm_pipe_inherited: -1 = not yet read, 0/1 = cached DT result.
  * msm_display_pipe_disinherit() clears it: once the inherited pipe
  * has been torn down, every inherited-skip must disengage so the

@@ -56,6 +56,26 @@ MODULE_PARM_DESC(inh_dump, "inherited-pipe diagnostic dumps + pinscope (0=off)")
 int msm_inh_dark;
 module_param_named(inh_dark, msm_inh_dark, int, 0444);
 MODULE_PARM_DESC(inh_dark, "inherited-pipe go-dark level (0=off,1=engine,2=link,3=disinherit)");
+/* msm.inh_tpg=N: at late-dump round N, enable the DSI test pattern
+ * generator so the DSI->panel path can be proven independently of
+ * any MDP framebuffer content. */
+int msm_inh_tpg;
+module_param_named(inh_tpg, msm_inh_tpg, int, 0444);
+MODULE_PARM_DESC(inh_tpg, "dsi test-pattern enable at late-dump round N");
+/* msm.inh_lnfix=1: restore the SBL-programmed 28nm PHY lane values the
+ * mainline cold init zeroes: LN_CFG_4(i) = 5*i per lane (vendor
+ * panel_lane_config) and LDO_CNTRL = 0x25 (lk2nd baseline reads). */
+int msm_inh_lnfix;
+module_param_named(inh_lnfix, msm_inh_lnfix, int, 0444);
+MODULE_PARM_DESC(inh_lnfix, "restore SBL dsi-phy lane cfg4 + ldo values (0=off)");
+/* msm.inh_regseq=1: lk2nd/vendor DCDC regulator bring-up order for the
+ * 28nm dsi phy: power CAL block, wait 1ms (h/w recommended delay),
+ * program config regs, enable regulator via CTRL_0 last. Mainline
+ * enables CTRL_0 mid-sequence with no delay, which can leave the phy
+ * analog supply unlatched/degraded. */
+int msm_inh_regseq;
+module_param_named(inh_regseq, msm_inh_regseq, int, 0444);
+MODULE_PARM_DESC(inh_regseq, "lk2nd dsi-phy dcdc regulator order + 1ms delay");
 int msm_pipe_inherited = -1;
 void msm_display_pipe_disinherit(void)
 {
