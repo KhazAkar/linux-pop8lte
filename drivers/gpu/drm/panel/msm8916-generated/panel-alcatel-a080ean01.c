@@ -55,6 +55,10 @@ static int a080ean01_on(struct a080ean01 *ctx)
 	mipi_dsi_msleep(&dsi_ctx, 30);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xc3, 0x40, 0x00, 0x28);
 	mipi_dsi_msleep(&dsi_ctx, 20);
+	/* vendor on-command-sec ends with display_on (0x29): the
+	 * handshake the panel watchdogs to blank without. */
+	mipi_dsi_dcs_set_display_on_multi(&dsi_ctx);
+	mipi_dsi_msleep(&dsi_ctx, 30);
 
 	return dsi_ctx.accum_err;
 }
@@ -131,6 +135,16 @@ static int a080ean01_prepare(struct drm_panel *panel)
 		return ret;
 	}
 
+	/* cold-init proof-of-life: DCS 0x0a (power mode) readback.
+	 * A panel that answers is awake and the link is bidirectional;
+	 * a timeout means the init traffic never reached it. */
+	{
+		u8 pstat = 0;
+		ssize_t n = mipi_dsi_dcs_read(ctx->dsi, 0x0a, &pstat, 1);
+
+		dev_info(dev, "PS dcs 0x0a read: ret=%zd val=0x%02x\n", n, pstat);
+	}
+
 	return 0;
 }
 
@@ -203,9 +217,13 @@ static int a080ean01_probe(struct mipi_dsi_device *dsi)
 
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
+	/* lk2nd's live DSI VIDEO_MODE_CTRL reads 0x9230 = traffic_mode 2
+	 * (BURST_MODE) on this panel; fire215/pi157 ran a visible donut
+	 * with VIDEO_BURST armed. Dropping it to sync-event yields a
+	 * dead datapath (all HS lane FIFOs stay empty). */
 	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_NO_EOT_PACKET |
-			  MIPI_DSI_CLOCK_NON_CONTINUOUS |
-			  MIPI_DSI_MODE_VIDEO_BURST;
+			  MIPI_DSI_MODE_VIDEO_BURST |
+			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
 
 	drm_panel_init(&ctx->panel, dev, &a080ean01_panel_funcs,
 		       DRM_MODE_CONNECTOR_DSI);

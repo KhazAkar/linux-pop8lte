@@ -237,9 +237,17 @@
  * survives ~18s -> SoC reset, detach disarms it (pi79). Strip iommus so
  * MDP uses the upstream phys-contig scanout fallback and no ctx bank is
  * ever touched. GPU is currently stubbed, its iommus go too.
+ *
+ * PHASE-2 ABLATION: iommus restored on mdss_mdp (dtsi gives
+ * <&apps_iommu 4>) so the bootmark_iommu M0-M6 marks can read the
+ * attach verdict (1 ns-owned / 2 secure-owned / 3 fault). GPU stays
+ * stripped.
  */
 &mdss_mdp {
-	/delete-property/ iommus;
+	/* stock votes 6.4 GB/s MDP_PORT0->EBI via msm_bus; port it to the
+	 * modern icc path so the scanout fetch doesn't starve INTF1 */
+	interconnects = <&bimc MASTER_MDP_PORT0 &bimc SLAVE_EBI_CH0>;
+	interconnect-names = "mdp0-mem";
 };
 
 &gpu {
