@@ -82,6 +82,17 @@ void msm_display_pipe_disinherit(void)
 	msm_pipe_inherited = 0;
 }
 
+/* msm.inh_relight=N: N seconds past dsi host enable, toggle the DSI
+ * video engine off->on on the inherited pipe - the shallowest
+ * restart possible: the packer's pull cycles while link clocks,
+ * PLL, PHY, panel and MDP/INTF all stay untouched (implemented in
+ * dsi_host.c). fire281/282 proved fb blank/unblank goes too deep on
+ * a live claimed pipe: its teardown erases state the inherited
+ * guards then refuse to rewrite. 0 = off. */
+int msm_inh_relight;
+module_param_named(inh_relight, msm_inh_relight, int, 0444);
+MODULE_PARM_DESC(inh_relight, "dsi video-engine stop/start relight, delay s (0=off)");
+
 static const struct drm_mode_config_funcs mode_config_funcs = {
 	.fb_create = msm_framebuffer_create,
 	.atomic_check = msm_atomic_check,

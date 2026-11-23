@@ -1190,6 +1190,11 @@ static DECLARE_DELAYED_WORK(dsi_late_work, dsi_late_dump);
 static struct msm_dsi_host *dark_host;
 static void dsi_darken(struct work_struct *work);
 static DECLARE_DELAYED_WORK(dsi_dark_work, dsi_darken);
+static struct msm_dsi_host *relight_host;
+static void dsi_relight(struct work_struct *work);
+static DECLARE_DELAYED_WORK(dsi_relight_work, dsi_relight);
+static void dsi_op_mode_config(struct msm_dsi_host *msm_host,
+				bool video_mode, bool enable);
 
 /*
  * Pinscope: 100Hz sampler on the display TLMM pins (bit0 = IN,
@@ -1338,6 +1343,25 @@ static void dsi_darken(struct work_struct *work)
 	dsi_dump_inherited(dark_host, "dk");
 	dsi_dump_pipe_state(dark_host, "dk");
 	DRM_ERROR("inh: dark lvl=%d done\n", msm_inh_dark);
+}
+
+/* shallowest possible restart: toggle the DSI video engine off->on
+ * on the inherited pipe. Link clocks, PLL, PHY, panel and MDP/INTF
+ * all stay untouched - only the packer's pull cycles. fire281/282
+ * proved fb blank/unblank goes too deep on a live claimed pipe. */
+static void dsi_relight(struct work_struct *work)
+{
+	bool video;
+
+	if (!relight_host)
+		return;
+	video = !!(relight_host->mode_flags & MIPI_DSI_MODE_VIDEO);
+	DRM_ERROR("inh: relight engine stop\n");
+	dsi_op_mode_config(relight_host, video, false);
+	msleep(50);
+	DRM_ERROR("inh: relight engine start\n");
+	dsi_op_mode_config(relight_host, video, true);
+	DRM_ERROR("inh: relight done\n");
 }
 
 static void dsi_op_mode_config(struct msm_dsi_host *msm_host,
@@ -2615,6 +2639,11 @@ int msm_dsi_host_enable(struct mipi_dsi_host *host)
 	if (msm_display_pipe_inherited() && msm_inh_dark) {
 		dark_host = msm_host;
 		schedule_delayed_work(&dsi_dark_work, msecs_to_jiffies(25000));
+	}
+	if (msm_display_pipe_inherited() && msm_inh_relight) {
+		relight_host = msm_host;
+		schedule_delayed_work(&dsi_relight_work,
+				msecs_to_jiffies(msm_inh_relight * 1000));
 	}
 	return 0;
 }
