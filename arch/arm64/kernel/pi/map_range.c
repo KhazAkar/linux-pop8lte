@@ -120,6 +120,12 @@ asmlinkage u64 __init create_init_idmap(pgd_t *pg_dir, pteval_t clrmask)
 	 * overwrote the ORIGINAL fault's ESR/ELR/FAR (fire38). */
 	map_range(&ptep, 0x01000000UL, 0x01300000UL, 0x01000000UL,
 		  nc_prot, IDMAP_ROOT_LEVEL, (pte_t *)pg_dir, false, 0);
+	/* BISECT 2026-11-24: map the BLSP1 UART2 DM (PA 0x78B0000) NC RWX so
+	 * head.S UMARK bytes keep flowing on ch1 across the MMU-on
+	 * transition and inside __primary_switched, where no kernel MMIO
+	 * mapping exists yet. Dead after cpu_uninstall_idmap. */
+	map_range(&ptep, 0x078B0000UL, 0x078C0000UL, 0x078B0000UL,
+		  nc_prot, IDMAP_ROOT_LEVEL, (pte_t *)pg_dir, false, 0);
 
 	return ptep;
 }

@@ -398,6 +398,14 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * point to zero page to avoid speculatively fetching new entries.
 	 */
 	cpu_uninstall_idmap();
+	/* BISECT 2026-11-24: the idmap is gone - NULL the phys-TLMM pointers
+	 * so bootmark_bb's guard stops the channel instead of taking a
+	 * translation fault on 0x01004000. The ioremap block in
+	 * start_kernel re-points them at kernel VAs. */
+	bootmark_tlmm_cfg = NULL;
+	bootmark_tlmm_inout = NULL;
+	bootmark_out_set = NULL;
+	bootmark_out_clr = NULL;
 	boot_mark(0x92);	/* BISECT: past cpu_uninstall_idmap */
 
 	xen_early_init();

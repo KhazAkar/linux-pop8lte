@@ -923,6 +923,20 @@ void start_kernel(void)
 	char *command_line;
 	char *after_dashes;
 
+	/* BISECT 2026-11-24: wire the gpio4 mark channel before any C mark -
+	 * the TLMM pages are in the init idmap (VA=PA), so the phys pointers
+	 * work until cpu_uninstall_idmap() drops it in setup_arch; they are
+	 * re-NULLed there and the ioremap block below re-points them at
+	 * kernel VAs once slab is up. */
+	bootmark_tlmm_cfg   = (volatile u32 *)0x01004000UL;
+	bootmark_tlmm_inout = (volatile u32 *)0x01004004UL;
+	bootmark_out_set    = (volatile u32 *)0x01200040UL;
+	bootmark_out_clr    = (volatile u32 *)0x01200020UL;
+	*bootmark_tlmm_cfg = 0x2C0;	/* gpio4: func0, 8mA, out */
+	*bootmark_tlmm_inout = 1;	/* output enable */
+	*bootmark_out_set = 0x10;	/* idle high */
+	boot_mark(0xF0);	/* BISECT: start_kernel C entry */
+
 	set_task_stack_end_magic(&init_task);
 	smp_setup_processor_id();
 	debug_objects_early_init();
