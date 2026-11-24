@@ -379,6 +379,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	boot_mark(0x91);	/* BISECT: past jump_label_init + parse_early_param */
 
 	dynamic_scs_init();
+	boot_mark(0x8A);	/* BISECT: past dynamic_scs_init */
 
 	/*
 	 * The primary CPU enters the kernel with all DAIF exceptions masked.
@@ -392,6 +393,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * detected and initialized.
 	 */
 	local_daif_restore(DAIF_PROCCTX_NOIRQ);
+	boot_mark(0x8B);	/* BISECT: past daif restore (SError unmasked) */
 
 	/*
 	 * TTBR0 is only used for the identity mapping at this stage. Make it
@@ -402,10 +404,30 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * so bootmark_bb's guard stops the channel instead of taking a
 	 * translation fault on 0x01004000. The ioremap block in
 	 * start_kernel re-points them at kernel VAs. */
-	bootmark_tlmm_cfg = NULL;
-	bootmark_tlmm_inout = NULL;
-	bootmark_out_set = NULL;
-	bootmark_out_clr = NULL;
+	/* BISECT 2026-11-24 v2: do NOT null the channel - rewire it onto the
+	 * early fixmap instead (early_ioremap_init already ran above), so
+	 * marks 0x92..0x95+ reach the wire and a death inside setup_arch
+	 * becomes localizable. The start_kernel early_ioremap rewire then
+	 * only confirms continuity. */
+	{
+		/* BISECT v3: two single-page maps - early_ioremap caps at
+		 * NR_FIX_BTMAPS (64) pages per slot; the 0x210000 v2 request
+		 * WARNed and returned NULL, silently blinding 0x92..0x95. */
+		void __iomem *gpio = early_ioremap(0x01004000, 0x1000);
+		void __iomem *out  = early_ioremap(0x01200000, 0x1000);
+
+		if (gpio && out) {
+			bootmark_tlmm_cfg   = (volatile u32 *)gpio;
+			bootmark_tlmm_inout = (volatile u32 *)((char *)gpio + 4);
+			bootmark_out_set    = (volatile u32 *)((char *)out + 0x40);
+			bootmark_out_clr    = (volatile u32 *)((char *)out + 0x20);
+		} else {
+			bootmark_tlmm_cfg = NULL;
+			bootmark_tlmm_inout = NULL;
+			bootmark_out_set = NULL;
+			bootmark_out_clr = NULL;
+		}
+	}
 	boot_mark(0x92);	/* BISECT: past cpu_uninstall_idmap */
 
 	xen_early_init();

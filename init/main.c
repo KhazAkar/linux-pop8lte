@@ -955,6 +955,27 @@ void start_kernel(void)
 	page_address_init();
 	pr_notice("%s", linux_banner);
 	setup_arch(&command_line);
+	/* BISECT 2026-11-24: rewire the bitbang channel for the blind span
+	 * C0..C7 via early_ioremap (fixmap, no slab needed). The idmap is
+	 * gone by here and slab is not up until kmem_cache_init_late, so
+	 * neither the phys pointers nor plain ioremap can work in between.
+	 * The slot leaks deliberately - the permanent ioremap rewire at
+	 * 0xC7 re-points the pointers anyway. */
+	{
+		/* BISECT v3: single-page maps, see setup.c */
+		void __iomem *gpio = early_ioremap(0x01004000, 0x1000);
+		void __iomem *out  = early_ioremap(0x01200000, 0x1000);
+
+		if (gpio && out) {
+			bootmark_tlmm_cfg   = (volatile u32 *)gpio;
+			bootmark_tlmm_inout = (volatile u32 *)((char *)gpio + 4);
+			bootmark_out_set    = (volatile u32 *)((char *)out + 0x40);
+			bootmark_out_clr    = (volatile u32 *)((char *)out + 0x20);
+			*bootmark_tlmm_cfg = 0x2C0;
+			*bootmark_tlmm_inout = 1;
+			boot_mark(0xA0);	/* BISECT: early wire alive */
+		}
+	}
 	/* Static keys and static calls are needed by LSMs */
 	jump_label_init();
 	static_call_init();
