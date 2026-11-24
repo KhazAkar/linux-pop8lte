@@ -512,3 +512,53 @@
 &tsens {
 	status = "disabled";
 };
+
+/* Idle states (restored locally: d3f6532e1755 dropped them from the
+ * shared dtsi while el3rt still answered NOT_SUPPORTED): a single
+ * cpu-level standby only. el3rt implements
+ * CPU_SUSPEND as architected WFI - GIC CPUIF and the PPI timer must stay
+ * powered to wake the core. The domain path (domain-idle-states on
+ * CPU_PDx/CLUSTER_PD, power-domains on the cpus) routes the deepest state
+ * through psci_enter_domain_idle_state -> cpu_pm_enter -> gic_cpu_if_down:
+ * the suspended core's CPUIF is off, no interrupt ever reaches it, wfi
+ * never completes (fire299-304: sleep=1/wake=0 on all 4 cpus). Stock TZ
+ * survived that because SAW2/SPM wake bypasses the GIC; ours cannot.
+ * So: no domain attachment, no domain states, no local-timer-stop. */
+&{/cpus} {
+	idle-states {
+		entry-method = "psci";
+
+		CPU_SLEEP_0: cpu-sleep-0 {
+			compatible = "arm,idle-state";
+			idle-state-name = "standby";
+			arm,psci-suspend-param = <0x40000002>;
+			entry-latency-us = <130>;
+			exit-latency-us = <150>;
+			min-residency-us = <2000>;
+		};
+	};
+};
+
+&CPU0 {
+	cpu-idle-states = <&CPU_SLEEP_0>;
+	/delete-property/ power-domains;
+	/delete-property/ power-domain-names;
+};
+
+&CPU1 {
+	cpu-idle-states = <&CPU_SLEEP_0>;
+	/delete-property/ power-domains;
+	/delete-property/ power-domain-names;
+};
+
+&CPU2 {
+	cpu-idle-states = <&CPU_SLEEP_0>;
+	/delete-property/ power-domains;
+	/delete-property/ power-domain-names;
+};
+
+&CPU3 {
+	cpu-idle-states = <&CPU_SLEEP_0>;
+	/delete-property/ power-domains;
+	/delete-property/ power-domain-names;
+};
