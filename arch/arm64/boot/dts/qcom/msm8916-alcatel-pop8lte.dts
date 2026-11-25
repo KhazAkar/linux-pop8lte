@@ -201,7 +201,7 @@
 		qcom,recharge-thresh-mv = <100>;
 		qcom,chg-inhibit-disabled;
 
-		qcom,fg-batt-capacity-mah = <1500>;
+		qcom,fg-batt-capacity-mah = <4060>;
 		qcom,fg-cutoff-voltage-mv = <3400>;
 
 		usb_otg_vbus: usb-otg-vbus {
@@ -278,10 +278,11 @@
 &mdss {
 	status = "okay";
 
-	/* lk2nd hands over a live, already-configured display pipeline
-	 * (cont-splash) whose fabric stays partly TZ-owned; drivers must
-	 * inherit it instead of re-initializing clocks/icc/scanout. */
-	qcom,display-pipe-inherited;
+	/* fire314 experiment: inheritance REMOVED - in the lk1st/TF-A chain
+	 * the lk-side pipe dies in the lane-test error path, so there is no
+	 * live pipe to inherit. The panel driver was skipping its full init
+	 * on the false inheritance assumption; kernel now owns the complete
+	 * display bring-up from scratch. */
 };
 
 &mdss_dsi0 {
