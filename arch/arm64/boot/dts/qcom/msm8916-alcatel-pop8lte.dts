@@ -278,11 +278,12 @@
 &mdss {
 	status = "okay";
 
-	/* fire314 experiment: inheritance REMOVED - in the lk1st/TF-A chain
-	 * the lk-side pipe dies in the lane-test error path, so there is no
-	 * live pipe to inherit. The panel driver was skipping its full init
-	 * on the false inheritance assumption; kernel now owns the complete
-	 * display bring-up from scratch. */
+	/* dbg12+: inheritance RESTORED - the lane test passes since the
+	 * gpio oe fix and the pipe scans out the fb in lk1st (stripes seen
+	 * on glass). the fire314 removal rationale is obsolete: lk1st is
+	 * now the sole cold-initializer (full stock panel init) and the
+	 * kernel must inherit the live pipe, not reinit it. */
+	qcom,display-pipe-inherited;
 };
 
 &mdss_dsi0 {

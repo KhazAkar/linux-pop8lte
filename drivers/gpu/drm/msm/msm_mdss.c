@@ -22,6 +22,15 @@
 #define HW_REV				0x0
 #define HW_INTR_STATUS			0x0010
 
+/* validation hack: skip the chained irq request entirely. on an inherited
+ * live pipe the MDP interrupt line is ALREADY asserted at probe time
+ * (sticky underrun/vsync bits re-latching every frame) and the chained
+ * handler livelocks before mdp5 can adopt the pipe. noirq=1 validates
+ * whether the rest of the inheritance path works without interrupts. */
+static int msm_mdss_noirq;
+module_param_named(noirq, msm_mdss_noirq, int, 0444);
+MODULE_PARM_DESC(noirq, "skip mdss chained irq request (inheritance validation)");
+
 #define UBWC_DEC_HW_VERSION		0x58
 #define UBWC_STATIC			0x144
 #define UBWC_CTRL_2			0x150
@@ -484,8 +493,11 @@ static struct msm_mdss *msm_mdss_init(struct platform_device *pdev, bool is_mdp5
 	if (ret)
 		return ERR_PTR(ret);
 
-	irq_set_chained_handler_and_data(irq, msm_mdss_irq,
-					 msm_mdss);
+	if (msm_mdss_noirq)
+		dev_warn(&pdev->dev, "noirq: chained irq request SKIPPED (validation)\n");
+	else
+		irq_set_chained_handler_and_data(irq, msm_mdss_irq,
+						 msm_mdss);
 
 	pm_runtime_enable(&pdev->dev);
 
