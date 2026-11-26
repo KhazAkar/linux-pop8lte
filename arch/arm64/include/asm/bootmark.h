@@ -61,6 +61,7 @@ extern volatile u32 *bootmark_tlmm_cfg;
 extern volatile u32 *bootmark_tlmm_inout;
 extern volatile u32 *bootmark_out_set;
 extern volatile u32 *bootmark_out_clr;
+extern int bootmark_bb_enabled;
 void bootmark_bb(u32 id);
 
 /* iommu-attach ablation marks (lode/architecture/iommu-handoff-path.md
@@ -116,7 +117,13 @@ static inline void boot_mark(u32 id)
 	 * mark lines die while streaming logbuf writes survive in DRAM).
 	 * The logbuf is the durable channel - mirror every mark into it. */
 	printk(KERN_INFO "BM%02x\n", id);
-	bootmark_bb(id);
+	/* chain-A lesson 2026-11-26: the bit-bang is state-altering (gpio4
+	 * manipulation + cntpct timing + phys TLMM writes through fixmap) and
+	 * faults in chains where the counter/tlmm context differs - exception
+	 * in bootmark_bb killed every chain-A boot at the first post-0xD1
+	 * mark. opt-in per the instrumentation default-off rule. */
+	if (bootmark_bb_enabled)
+		bootmark_bb(id);
 }
 
 #endif /* _ASM_ARM64_BOOTMARK_H */

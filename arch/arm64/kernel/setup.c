@@ -80,7 +80,17 @@ volatile u32 bootmark_initcall_phase;
 /* bootmark_bb: bit-bang "Mxx" on gpio4 as 115200 8N1 (DSLogic ch2 line).
  * Bit time = 167 CNTPCT_EL0 ticks @19.2MHz. Same wiring as el3rt's
  * uart_bb_init/uart_putc_bb (TLMM 0x01004000 cfg, 0x01200040/20 OUT).
- * Time-bounded spin per bit, so it cannot hang. */
+ * Time-bounded spin per bit, so it cannot hang.
+ * Default OFF (chain-A lesson 2026-11-26: sync exception inside bb killed
+ * every boot in the scm_atomic chain); cmdline bootmark_bb enables. */
+int bootmark_bb_enabled;
+static int __init bootmark_bb_param(char *str)
+{
+	bootmark_bb_enabled = 1;
+	return 1;
+}
+early_param("bootmark_bb", bootmark_bb_param);
+
 void bootmark_bb(u32 id)
 {
 	static const char hex[] = "0123456789abcdef";
